@@ -33,7 +33,7 @@ describe('useVirtual Hook', () => {
     act(() => {
       result.current.onScroll({
         currentTarget: { scrollTop: 120 },
-      } as any);
+      } as unknown as React.UIEvent<HTMLDivElement>);
     });
 
     // 120 scrollTop / 40 = 3 scrolled past. 3 - 2 overscan = 1 startIndex

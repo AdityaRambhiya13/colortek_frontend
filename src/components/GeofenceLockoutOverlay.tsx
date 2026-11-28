@@ -1,5 +1,5 @@
 import React from 'react';
-import { MapPin, ShieldAlert, RefreshCw, LogOut, Navigation, AlertTriangle } from 'lucide-react';
+import { MapPin, RefreshCw, LogOut, AlertTriangle } from 'lucide-react';
 
 interface GeofenceLockoutOverlayProps {
   locationName: string;

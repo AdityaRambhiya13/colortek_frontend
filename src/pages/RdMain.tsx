@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
-  Lightbulb, Search, RefreshCw, AlertTriangle, Plus, Trash2, CheckCircle2,
-  FileSpreadsheet, FileText, ChevronLeft, ChevronRight, CornerDownRight, X
+  Lightbulb, Search, RefreshCw, Plus,
+  FileSpreadsheet, FileText, ChevronLeft, ChevronRight, X
 } from 'lucide-react';
 import { RDReportAPI } from '../services/api';
 import { useVirtual } from '../hooks/useVirtual';
 import * as XLSX from '../xlsxWrapper';
 import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { useConfirmModal } from '../components/ConfirmModal';
 
 interface RdMainProps {
   activeSubView: string;
@@ -84,10 +84,10 @@ interface ObservationRowProps {
   idx: number;
   onChange: (rowIdx: number, field: keyof RDObservationRow, val: string) => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>, rowIdx: number, colIdx: number) => void;
-  obsRefs: React.MutableRefObject<Record<string, HTMLInputElement | null>>;
+  onRegisterRef: (key: string, el: HTMLInputElement | null) => void;
 }
 
-const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, onKeyDown, obsRefs }) => {
+const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, onKeyDown, onRegisterRef }) => {
   const inputStyle: React.CSSProperties = {
     width: '100%',
     padding: '4px 8px',
@@ -114,7 +114,7 @@ const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, on
       <td style={cellStyle}>
         <input 
           type="text"
-          ref={el => { obsRefs.current[`obs-${idx}-0`] = el; }}
+          ref={el => onRegisterRef(`obs-${idx}-0`, el)}
           value={row.time}
           onChange={e => onChange(idx, 'time', e.target.value)}
           onFocus={e => e.target.select()}
@@ -127,7 +127,7 @@ const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, on
       <td style={cellStyle}>
         <input 
           type="text"
-          ref={el => { obsRefs.current[`obs-${idx}-1`] = el; }}
+          ref={el => onRegisterRef(`obs-${idx}-1`, el)}
           value={row.vt}
           onChange={e => onChange(idx, 'vt', e.target.value)}
           onFocus={e => e.target.select()}
@@ -140,7 +140,7 @@ const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, on
       <td style={cellStyle}>
         <input 
           type="text"
-          ref={el => { obsRefs.current[`obs-${idx}-2`] = el; }}
+          ref={el => onRegisterRef(`obs-${idx}-2`, el)}
           value={row.ft}
           onChange={e => onChange(idx, 'ft', e.target.value)}
           onFocus={e => e.target.select()}
@@ -153,7 +153,7 @@ const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, on
       <td style={cellStyle}>
         <input 
           type="text"
-          ref={el => { obsRefs.current[`obs-${idx}-3`] = el; }}
+          ref={el => onRegisterRef(`obs-${idx}-3`, el)}
           value={row.charge_obs}
           onChange={e => onChange(idx, 'charge_obs', e.target.value)}
           onFocus={e => e.target.select()}
@@ -166,7 +166,7 @@ const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, on
       <td style={cellStyle}>
         <input 
           type="text"
-          ref={el => { obsRefs.current[`obs-${idx}-4`] = el; }}
+          ref={el => onRegisterRef(`obs-${idx}-4`, el)}
           value={row.observed}
           onChange={e => onChange(idx, 'observed', e.target.value)}
           onFocus={e => e.target.select()}
@@ -179,7 +179,7 @@ const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, on
       <td style={{ padding: '4px 6px' }}>
         <input 
           type="text"
-          ref={el => { obsRefs.current[`obs-${idx}-5`] = el; }}
+          ref={el => onRegisterRef(`obs-${idx}-5`, el)}
           value={row.remark}
           onChange={e => onChange(idx, 'remark', e.target.value)}
           onFocus={e => e.target.select()}
@@ -202,6 +202,7 @@ const ObservationRow = React.memo<ObservationRowProps>(({ row, idx, onChange, on
 });
 
 export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) => {
+  const { askConfirm, confirmModalElement } = useConfirmModal();
   const productName = sessionStorage.getItem('product_name') || '';
 
   // --------------------------------------------------------------------------
@@ -291,11 +292,23 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
     epoxy_value: ''
   });
 
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchResults, setSearchResults] = useState<Array<Record<string, unknown>>>([]);
   const [pastCurrentPage, setPastCurrentPage] = useState(1);
   const [pastTotalPages, setPastTotalPages] = useState(1);
   const [searching, setSearching] = useState(false);
-  const [selectedBatchDetails, setSelectedBatchDetails] = useState<any | null>(null);
+  // R&D batch detail record returned by backend
+  const [selectedBatchDetails, setSelectedBatchDetails] = useState<{
+    form?: Partial<RDFormData>;
+    batch_no?: string;
+    date?: string;
+    aim?: string;
+    batchsheet_no?: string;
+    raw_materials?: Array<string | Partial<RDRawMaterialRow>>;
+    observations?: Array<Partial<RDObservationRow>>;
+    theoretical_values?: Record<string, string>;
+    results?: Partial<RDResults>;
+    [key: string]: unknown;
+  } | null>(null);
   const [customParameters, setCustomParameters] = useState<{ key: string; value: string }[]>([]);
 
   // Virtualization for R&D search results
@@ -315,7 +328,6 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
   const obsRefs = useRef<{[key: string]: HTMLInputElement | null}>({});
   const rmRefs = useRef<{[key: string]: HTMLInputElement | null}>({});
   const filterRefs = useRef<{[key: string]: HTMLInputElement | null}>({});
-  const detailRefs = useRef<{[key: string]: HTMLInputElement | HTMLTextAreaElement | null}>({});
 
   // --------------------------------------------------------------------------
   // CORE FUNCTIONS - DATA ENTRY
@@ -371,8 +383,14 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
     setResults(prev => ({ ...prev, [field]: val }));
   };
 
-  const clearAllFields = () => {
-    if (window.confirm("Are you sure you want to clear all fields? Unsaved changes will be lost.")) {
+  const clearAllFields = async () => {
+    const confirmed = await askConfirm({
+      title: 'Clear Form',
+      message: 'Are you sure you want to clear all fields? Unsaved changes will be lost.',
+      confirmText: 'Clear All',
+      variant: 'warning',
+    });
+    if (confirmed) {
       setForm(initialForm());
       setRawMaterials(initialRawMaterials());
       setObservations(initialObservations());
@@ -498,164 +516,6 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
         filterRefs.current[prevField]?.focus();
         filterRefs.current[prevField]?.select();
       }
-    }
-  };
-
-  // Keyboard navigation for historical details view
-  const handlePastDetailKeyDown = (
-    e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
-    key: string
-  ) => {
-    let nextKey = '';
-
-    const rmMatch = key.match(/^past-rm-(\d+)$/);
-    const theoKeyMatch = key.match(/^past-theo-key-(\d+)$/);
-    const theoValMatch = key.match(/^past-theo-val-(\d+)$/);
-    const procMatch = key.match(/^past-proc-(\d+)$/);
-    const obsMatch = key.match(/^past-obs-(\d+)-(\d+)$/);
-    const resMatch = key.match(/^past-res-(\d+)$/);
-
-    if (key === 'past-date') {
-      if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        nextKey = 'past-batch_no';
-      }
-    } else if (key === 'past-batch_no') {
-      if (e.key === 'ArrowUp') {
-        nextKey = 'past-date';
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        nextKey = 'past-aim';
-      }
-    } else if (key === 'past-aim') {
-      if (e.key === 'ArrowUp') {
-        nextKey = 'past-batch_no';
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        nextKey = 'past-rm-0';
-      }
-    } else if (rmMatch) {
-      const idx = parseInt(rmMatch[1], 10);
-      if (e.key === 'ArrowUp') {
-        if (idx === 0) nextKey = 'past-aim';
-        else nextKey = `past-rm-${idx - 1}`;
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        if (idx === 9) nextKey = 'past-input_qty';
-        else nextKey = `past-rm-${idx + 1}`;
-      } else if (e.key === 'ArrowRight') {
-        if (e.currentTarget.selectionStart === e.currentTarget.value.length) {
-          nextKey = `past-theo-key-${idx}`;
-        }
-      }
-    } else if (theoKeyMatch) {
-      const idx = parseInt(theoKeyMatch[1], 10);
-      if (e.key === 'ArrowUp') {
-        if (idx === 0) nextKey = 'past-aim';
-        else nextKey = `past-theo-key-${idx - 1}`;
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        if (idx === 9) nextKey = 'past-output_qty';
-        else nextKey = `past-theo-key-${idx + 1}`;
-      } else if (e.key === 'ArrowLeft') {
-        if (e.currentTarget.selectionStart === 0) {
-          nextKey = `past-rm-${idx}`;
-        }
-      } else if (e.key === 'ArrowRight') {
-        if (e.currentTarget.selectionStart === e.currentTarget.value.length) {
-          nextKey = `past-theo-val-${idx}`;
-        }
-      }
-    } else if (theoValMatch) {
-      const idx = parseInt(theoValMatch[1], 10);
-      if (e.key === 'ArrowUp') {
-        if (idx === 0) nextKey = 'past-aim';
-        else nextKey = `past-theo-val-${idx - 1}`;
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        if (idx === 9) nextKey = 'past-output_qty';
-        else nextKey = `past-theo-val-${idx + 1}`;
-      } else if (e.key === 'ArrowLeft') {
-        if (e.currentTarget.selectionStart === 0) {
-          nextKey = `past-theo-key-${idx}`;
-        }
-      }
-    } else if (key === 'past-input_qty') {
-      if (e.key === 'ArrowUp') {
-        nextKey = 'past-rm-9';
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        nextKey = 'past-proc-0';
-      } else if (e.key === 'ArrowRight') {
-        if (e.currentTarget.selectionStart === e.currentTarget.value.length) {
-          nextKey = 'past-output_qty';
-        }
-      }
-    } else if (key === 'past-output_qty') {
-      if (e.key === 'ArrowUp') {
-        nextKey = 'past-theo-val-9';
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        nextKey = 'past-proc-0';
-      } else if (e.key === 'ArrowLeft') {
-        if (e.currentTarget.selectionStart === 0) {
-          nextKey = 'past-input_qty';
-        }
-      }
-    } else if (procMatch) {
-      const idx = parseInt(procMatch[1], 10);
-      if (e.key === 'ArrowUp') {
-        if (idx === 0) nextKey = 'past-input_qty';
-        else nextKey = `past-proc-${idx - 1}`;
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        if (idx === 9) nextKey = 'past-obs-0-0';
-        else nextKey = `past-proc-${idx + 1}`;
-      }
-    } else if (obsMatch) {
-      const rowIdx = parseInt(obsMatch[1], 10);
-      const colIdx = parseInt(obsMatch[2], 10);
-      if (e.key === 'ArrowUp') {
-        if (rowIdx === 0) nextKey = 'past-proc-9';
-        else nextKey = `past-obs-${rowIdx - 1}-${colIdx}`;
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        if (rowIdx === 11) nextKey = 'past-res-0';
-        else nextKey = `past-obs-${rowIdx + 1}-${colIdx}`;
-      } else if (e.key === 'ArrowLeft') {
-        if (e.currentTarget.selectionStart === 0) {
-          if (colIdx > 0) nextKey = `past-obs-${rowIdx}-${colIdx - 1}`;
-        }
-      } else if (e.key === 'ArrowRight') {
-        if (e.currentTarget.selectionStart === e.currentTarget.value.length) {
-          if (colIdx < 5) nextKey = `past-obs-${rowIdx}-${colIdx + 1}`;
-        }
-      }
-    } else if (resMatch) {
-      const idx = parseInt(resMatch[1], 10);
-      if (e.key === 'ArrowUp') {
-        if (idx === 0) nextKey = 'past-obs-11-0';
-        else nextKey = `past-res-${idx - 1}`;
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        if (idx === 7) nextKey = 'past-prepared_by';
-        else nextKey = `past-res-${idx + 1}`;
-      } else if (e.key === 'ArrowRight') {
-        nextKey = 'past-conclusion';
-      }
-    } else if (key === 'past-conclusion') {
-      if (e.key === 'ArrowUp') {
-        nextKey = 'past-obs-11-5';
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        nextKey = 'past-prepared_by';
-      } else if (e.key === 'ArrowLeft') {
-        nextKey = 'past-res-0';
-      }
-    } else if (key === 'past-prepared_by') {
-      if (e.key === 'ArrowUp') {
-        nextKey = 'past-res-7';
-      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        nextKey = 'past-checked_by';
-      }
-    } else if (key === 'past-checked_by') {
-      if (e.key === 'ArrowUp') {
-        nextKey = 'past-prepared_by';
-      }
-    }
-
-    if (nextKey && detailRefs.current[nextKey]) {
-      e.preventDefault();
-      detailRefs.current[nextKey]?.focus();
-      detailRefs.current[nextKey]?.select();
     }
   };
 
@@ -1586,7 +1446,7 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
                             idx1: i,
                             key2: customParameters[i + 1]?.key,
                             val2: customParameters[i + 1]?.value,
-                            idx2: i + 1
+                            idx2: i + 1 < customParameters.length ? i + 1 : undefined
                           });
                         }
                         return pairs.map((pair, pIdx) => (
@@ -1725,7 +1585,7 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
                           idx={idx}
                           onChange={handleObservationChange}
                           onKeyDown={handleObsKeyDown}
-                          obsRefs={obsRefs}
+                          onRegisterRef={(k, el) => { obsRefs.current[k] = el; }}
                         />
                       ))}
                     </tbody>
@@ -2065,16 +1925,18 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
                     <div style={{ transform: `translateY(${searchTranslateY}px)`, display: 'flex', flexDirection: 'column', gap: '6px', position: 'absolute', left: 0, right: 0 }}>
                       {searchResults.slice(searchStartIdx, searchEndIdx).map((rec, slicedIdx) => {
                         const idx = searchStartIdx + slicedIdx;
+                        const recBatchNo = String(rec.batch_no || '');
+                        const recReportDate = String(rec.report_date || '');
                         return (
                           <div 
                             key={idx}
-                            onClick={() => handleSelectBatch(rec.batch_no)}
+                            onClick={() => handleSelectBatch(recBatchNo)}
                             className="interactive"
                             style={{
                               padding: '10px',
                               borderRadius: '6px',
                               border: '1px solid #cbd5e1',
-                              backgroundColor: selectedBatchDetails?.form?.batch_no === rec.batch_no ? '#e2e8f0' : '#ffffff',
+                              backgroundColor: selectedBatchDetails?.form?.batch_no === recBatchNo ? '#e2e8f0' : '#ffffff',
                               cursor: 'pointer',
                               display: 'flex',
                               flexDirection: 'column',
@@ -2082,18 +1944,18 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
                               transition: 'background-color 0.2s'
                             }}
                             onMouseEnter={e => {
-                              if (selectedBatchDetails?.form?.batch_no !== rec.batch_no) {
+                              if (selectedBatchDetails?.form?.batch_no !== recBatchNo) {
                                 e.currentTarget.style.backgroundColor = '#f1f5f9';
                               }
                             }}
                             onMouseLeave={e => {
-                              if (selectedBatchDetails?.form?.batch_no !== rec.batch_no) {
+                              if (selectedBatchDetails?.form?.batch_no !== recBatchNo) {
                                 e.currentTarget.style.backgroundColor = '#ffffff';
                               }
                             }}
                           >
-                            <strong style={{ fontSize: '0.85rem', color: selectedBatchDetails?.form?.batch_no === rec.batch_no ? '#0f172a' : '#334155' }}>Batch: {rec.batch_no}</strong>
-                            <span style={{ fontSize: '0.75rem', color: '#475569' }}>Date: {rec.report_date || 'N/A'}</span>
+                            <strong style={{ fontSize: '0.85rem', color: selectedBatchDetails?.form?.batch_no === recBatchNo ? '#0f172a' : '#334155' }}>Batch: {recBatchNo}</strong>
+                            <span style={{ fontSize: '0.75rem', color: '#475569' }}>Date: {recReportDate || 'N/A'}</span>
                           </div>
                         );
                       })}
@@ -2522,7 +2384,7 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
 
         </div>
       )}
-
+      {confirmModalElement}
     </div>
   );
 };

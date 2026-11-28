@@ -16,7 +16,7 @@ interface MyEntryLogModalProps {
   onSelectBatch?: (batchNo: string, productName: string) => void;
 }
 
-export const MyEntryLogModal: React.FC<MyEntryLogModalProps> = ({ isOpen, onClose, onSelectBatch }) => {
+export const MyEntryLogModal: React.FC<MyEntryLogModalProps> = ({ isOpen, onClose }) => {
   const [entries, setEntries] = useState<EntryLogRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -32,10 +32,17 @@ export const MyEntryLogModal: React.FC<MyEntryLogModalProps> = ({ isOpen, onClos
   };
 
   useEffect(() => {
-    if (isOpen) {
-      fetchEntries();
-      setSearchTerm('');
-    }
+    if (!isOpen) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        setSearchTerm('');
+        void fetchEntries();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;

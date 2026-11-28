@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Plus, Search, Trash2, Edit3, Download, RefreshCw, 
-  Tag, List, BarChart3, HelpCircle, Layers, ShieldAlert
+  Tag, List, BarChart3
 } from 'lucide-react';
 import { ProductMasterAPI } from '../services/api';
 import * as XLSX from '../xlsxWrapper';
+import { useConfirmModal } from '../components/ConfirmModal';
 
 interface ProductsMasterProps {
   onShowToast: (msg: string, type: 'success' | 'error' | 'warning' | 'info') => void;
@@ -17,6 +18,7 @@ interface ProductItem {
 }
 
 export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) => {
+  const { askConfirm, confirmModalElement } = useConfirmModal();
   const [loading, setLoading] = useState(false);
   const [productsData, setProductsData] = useState<ProductItem[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -45,7 +47,11 @@ export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) =
   };
 
   useEffect(() => {
-    loadProductsList();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadProductsList();
+    });
+    return () => { cancelled = true; };
   }, []);
 
   const handleAddProduct = async (e: React.FormEvent) => {
@@ -110,9 +116,13 @@ export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) =
   };
 
   const handleDeleteSubproduct = async (product: string, subProduct: string) => {
-    if (!window.confirm(`Are you sure you want to delete the specific entry "${product} - ${subProduct}"?`)) {
-      return;
-    }
+    const confirmed = await askConfirm({
+      title: 'Delete Entry',
+      message: `Are you sure you want to delete the specific entry "${product} - ${subProduct}"?`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
 
     setLoading(true);
     const [success, data] = await ProductMasterAPI.deleteProduct(product, subProduct);
@@ -127,9 +137,13 @@ export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) =
   };
 
   const handleDeleteProductSweep = async (product: string) => {
-    if (!window.confirm(`⚠️ WARNING ⚠️\n\nAre you sure you want to delete ALL master entries under Category "${product}"?\nThis deletes the category and all its associated subproducts.`)) {
-      return;
-    }
+    const confirmed = await askConfirm({
+      title: 'Delete Category & Subproducts',
+      message: `Are you sure you want to delete ALL master entries under Category "${product}"?\nThis deletes the category and all its associated subproducts.`,
+      confirmText: 'Delete Category',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
 
     setLoading(true);
     const [success, data] = await ProductMasterAPI.deleteProduct(product, null);
@@ -144,9 +158,13 @@ export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) =
   };
 
   const handleClearAll = async () => {
-    if (!window.confirm('🔥 CRITICAL ACTION 🔥\n\nAre you absolutely sure you want to clear ALL product database entries?\nThis wipes out the entire Products Master catalog.')) {
-      return;
-    }
+    const confirmed = await askConfirm({
+      title: 'Clear Products Catalog',
+      message: 'Are you absolutely sure you want to clear ALL product database entries?\nThis wipes out the entire Products Master catalog.',
+      confirmText: 'Clear All',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
 
     setLoading(true);
     const [success, data] = await ProductMasterAPI.clearProducts();
@@ -341,6 +359,7 @@ export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) =
                             {isFirstInGroup ? (
                               <button 
                                 onClick={() => handleDeleteProductSweep(item.product)}
+                                disabled={loading}
                                 className="btn-secondary"
                                 style={{ border: 'none', backgroundColor: 'var(--color-error-light)', color: 'var(--color-error)', padding: '6px' }}
                                 title={`Wipe all entries in "${item.product}"`}
@@ -352,6 +371,7 @@ export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) =
                             )}
                             <button 
                               onClick={() => handleOpenEditModal(item.product, item.sub_product)}
+                              disabled={loading}
                               className="btn-secondary"
                               style={{ border: 'none', backgroundColor: 'var(--border-light)', padding: '6px' }}
                               title="Edit Entry"
@@ -360,6 +380,7 @@ export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) =
                             </button>
                             <button 
                               onClick={() => handleDeleteSubproduct(item.product, item.sub_product)}
+                              disabled={loading}
                               className="btn-secondary"
                               style={{ border: 'none', backgroundColor: 'var(--color-warning-light)', color: 'var(--color-warning)', padding: '6px' }}
                               title="Delete subproduct"
@@ -420,7 +441,7 @@ export const ProductsMaster: React.FC<ProductsMasterProps> = ({ onShowToast }) =
           </div>
         </div>
       )}
-
+      {confirmModalElement}
     </div>
   );
 };

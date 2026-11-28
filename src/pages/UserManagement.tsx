@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  UserPlus, UserMinus, Shield, Eye, EyeOff, Building, 
+  UserPlus, Shield, Eye, EyeOff, 
   RefreshCw, CheckCircle, Trash2, AlertTriangle, Settings, Users,
-  Key, Lock, History, Search, ArrowUpDown, Clock, CheckCircle2, ShieldCheck, AlertCircle, FileText, X
+  Key, History, Search, Clock, ShieldCheck, AlertCircle, FileText, X
 } from 'lucide-react';
 import { AdminAPI, DatabaseAPI } from '../services/api';
 import type { UserResponse, AuditLogResponse, LockoutResponse, UserModifyPasswordStatus, ModifiedBatchLogResponse } from '../services/api';
@@ -23,7 +23,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
 
   // Lists from DB
   const [productsList, setProductsList] = useState<string[]>([]);
-  const [usersList, setUsersList] = useState<UserResponse[]>([]);
+  const [, setUsersList] = useState<UserResponse[]>([]);
   const [consolidatedUsers, setConsolidatedUsers] = useState<ConsolidatedUser[]>([]);
 
   // Audit Logs & Lockouts States
@@ -130,6 +130,14 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
     setLoadingModifiedBatches(false);
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void fetchModifiedBatches();
+    });
+    return () => { cancelled = true; };
+  }, [modBatchesTypeFilter]);
+
   const handleUnlock = async (identifier: string) => {
     const [success, data] = await AdminAPI.unlockIdentifier(identifier);
     if (success) {
@@ -215,7 +223,11 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
   };
 
   useEffect(() => {
-    loadData();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadData();
+    });
+    return () => { cancelled = true; };
   }, []);
 
   const handleSaveBatchModifyPassword = async (e: React.FormEvent) => {
@@ -283,7 +295,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
 
     if (success) {
       window.dispatchEvent(new Event('refresh-user-products'));
-      onShowToast(typeof data === 'string' ? data : ((data as Record<string, any>)?.message || 'User created successfully!'), 'success');
+      onShowToast(typeof data === 'string' ? data : ((data as { message?: string } | null)?.message || 'User created successfully!'), 'success');
       setNewUsername('');
       setNewPassword('');
       setNewBatchModifyPassword('');
@@ -359,8 +371,11 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
       accessControl[p] = selectedRoles;
     });
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const payload: any = {
+    const payload: {
+      access_control: Record<string, string[]>;
+      password?: string;
+      batch_modify_password?: string;
+    } = {
       access_control: accessControl
     };
     if (updatePassword.trim()) {
@@ -376,7 +391,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
 
     if (success) {
       window.dispatchEvent(new Event('refresh-user-products'));
-      onShowToast(typeof data === 'string' ? data : ((data as Record<string, any>)?.message || 'User credentials modified successfully!'), 'success');
+      onShowToast(typeof data === 'string' ? data : ((data as { message?: string } | null)?.message || 'User credentials modified successfully!'), 'success');
       setUpdatePassword('');
       setUpdateBatchModifyPassword('');
       setUpdateProductSearch('');
@@ -395,7 +410,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
     setLoading(false);
 
     if (success) {
-      onShowToast(typeof data === 'string' ? data : ((data as Record<string, any>)?.message || `User "${deleteUsername}" successfully deleted.`), 'success');
+      onShowToast(typeof data === 'string' ? data : ((data as { message?: string } | null)?.message || `User "${deleteUsername}" successfully deleted.`), 'success');
       if (selectedUser === deleteUsername) {
         setSelectedUser('');
       }
@@ -1277,7 +1292,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
 
                 <select
                   value={modBatchesTypeFilter}
-                  onChange={e => setModBatchesTypeFilter(e.target.value as any)}
+                  onChange={e => setModBatchesTypeFilter(e.target.value as 'all' | 'lab_formulation' | 'rm_testing')}
                   className="field-input"
                   style={{ padding: '8px 12px', fontSize: '0.85rem', cursor: 'pointer' }}
                 >
@@ -1795,11 +1810,40 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
               </div>
 
               {(() => {
-                let parsedDiff: any = null;
+                interface FieldDiffEntry {
+                  old?: string;
+                  new?: string;
+                }
+                interface MaterialDiffEntry {
+                  raw_material?: string;
+                  is_new?: boolean;
+                  qty_changed?: boolean;
+                  material_changed?: boolean;
+                  solid_changed?: boolean;
+                  old_qty?: string | number | null;
+                  new_qty?: string | number | null;
+                  old_solid?: string | number | null;
+                  new_solid?: string | number | null;
+                }
+                interface TestDiffEntry {
+                  method?: string;
+                  is_new?: boolean;
+                  result_changed?: boolean;
+                  standard_changed?: boolean;
+                  old_result?: string;
+                  new_result?: string;
+                }
+                interface ParsedModDiff {
+                  field_diffs?: Record<string, FieldDiffEntry>;
+                  materials_diff?: MaterialDiffEntry[];
+                  tests_diff?: TestDiffEntry[];
+                }
+
+                let parsedDiff: ParsedModDiff | null;
                 try {
-                  parsedDiff = typeof selectedModBatchDetail.full_details === 'string' 
-                    ? JSON.parse(selectedModBatchDetail.full_details) 
-                    : selectedModBatchDetail.full_details;
+                  parsedDiff = (typeof selectedModBatchDetail.full_details === 'string'
+                    ? JSON.parse(selectedModBatchDetail.full_details)
+                    : selectedModBatchDetail.full_details) as ParsedModDiff | null;
                 } catch {
                   parsedDiff = null;
                 }
@@ -1807,18 +1851,18 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
                 if (!parsedDiff) return null;
 
                 const hasFieldDiffs = parsedDiff.field_diffs && Object.keys(parsedDiff.field_diffs).length > 0;
-                const hasMatDiffs = parsedDiff.materials_diff && parsedDiff.materials_diff.some((m: any) => m.is_new || m.qty_changed || m.material_changed || m.solid_changed);
-                const hasTestDiffs = parsedDiff.tests_diff && parsedDiff.tests_diff.some((t: any) => t.is_new || t.result_changed || t.standard_changed);
+                const hasMatDiffs = parsedDiff.materials_diff && parsedDiff.materials_diff.some((m: MaterialDiffEntry) => m.is_new || m.qty_changed || m.material_changed || m.solid_changed);
+                const hasTestDiffs = parsedDiff.tests_diff && parsedDiff.tests_diff.some((t: TestDiffEntry) => t.is_new || t.result_changed || t.standard_changed);
 
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    {hasFieldDiffs && (
+                    {hasFieldDiffs && parsedDiff.field_diffs && (
                       <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.05)', border: '1px solid #fca5a5', borderRadius: '8px', padding: '10px' }}>
                         <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#b91c1c', display: 'block', marginBottom: '6px' }}>
                           🏷️ Changed Header Fields
                         </span>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          {Object.entries(parsedDiff.field_diffs).map(([fKey, fVal]: [string, any]) => (
+                          {Object.entries(parsedDiff.field_diffs).map(([fKey, fVal]: [string, FieldDiffEntry]) => (
                             <div key={fKey} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem' }}>
                               <span style={{ fontWeight: 600, textTransform: 'capitalize', color: 'var(--text-secondary)', minWidth: '110px' }}>{fKey.replace(/_/g, ' ')}:</span>
                               <span style={{ color: '#64748b', textDecoration: 'line-through', fontSize: '0.75rem' }}>{fVal.old || '(empty)'}</span>
@@ -1829,13 +1873,13 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
                       </div>
                     )}
 
-                    {hasMatDiffs && (
+                    {hasMatDiffs && parsedDiff.materials_diff && (
                       <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.05)', border: '1px solid #fca5a5', borderRadius: '8px', padding: '10px' }}>
                         <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#b91c1c', display: 'block', marginBottom: '6px' }}>
                           🧪 Raw Material Modifications
                         </span>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                          {parsedDiff.materials_diff.filter((m: any) => m.is_new || m.qty_changed || m.material_changed || m.solid_changed).map((m: any, mIdx: number) => (
+                          {parsedDiff.materials_diff.filter((m: MaterialDiffEntry) => m.is_new || m.qty_changed || m.material_changed || m.solid_changed).map((m: MaterialDiffEntry, mIdx: number) => (
                             <div key={mIdx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fee2e2', padding: '6px 10px', borderRadius: '6px', fontSize: '0.8rem', border: '1px solid #fca5a5' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 <span style={{ fontWeight: 700, color: '#dc2626' }}>{m.raw_material}</span>
@@ -1863,13 +1907,13 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
                       </div>
                     )}
 
-                    {hasTestDiffs && (
+                    {hasTestDiffs && parsedDiff.tests_diff && (
                       <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.05)', border: '1px solid #fca5a5', borderRadius: '8px', padding: '10px' }}>
                         <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#b91c1c', display: 'block', marginBottom: '6px' }}>
                           📋 Test Specification Modifications
                         </span>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                          {parsedDiff.tests_diff.filter((t: any) => t.is_new || t.result_changed || t.standard_changed).map((t: any, tIdx: number) => (
+                          {parsedDiff.tests_diff.filter((t: TestDiffEntry) => t.is_new || t.result_changed || t.standard_changed).map((t: TestDiffEntry, tIdx: number) => (
                             <div key={tIdx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fee2e2', padding: '6px 10px', borderRadius: '6px', fontSize: '0.8rem', border: '1px solid #fca5a5' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 <span style={{ fontWeight: 700, color: '#dc2626' }}>{t.method}</span>
@@ -1915,9 +1959,12 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
                   }}>
                     {(() => {
                       try {
-                        return JSON.stringify(JSON.parse(selectedModBatchDetail.full_details), null, 2);
+                        const obj = typeof selectedModBatchDetail.full_details === 'string'
+                          ? JSON.parse(selectedModBatchDetail.full_details)
+                          : selectedModBatchDetail.full_details;
+                        return JSON.stringify(obj, null, 2);
                       } catch {
-                        return selectedModBatchDetail.full_details;
+                        return String(selectedModBatchDetail.full_details);
                       }
                     })()}
                   </pre>

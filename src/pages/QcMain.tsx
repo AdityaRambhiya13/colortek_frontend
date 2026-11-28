@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  ShieldCheck, Beaker, Search, RefreshCw, FileText, CheckCircle2, 
-  XCircle, AlertTriangle, Download, Plus, Trash2, Calendar, User, 
-  Check, Printer, Info, Lock, Eye, PlusCircle
+  ShieldCheck, Search, RefreshCw, CheckCircle2, 
+  XCircle, AlertTriangle, Download, Trash2, 
+  Check, Eye
 } from 'lucide-react';
 import { 
   QCReportAPI, 
@@ -13,10 +13,126 @@ import {
   LiveProductionAPI,
   NotificationsAPI
 } from '../services/api';
-import * as XLSX from '../xlsxWrapper';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { ProductionBatchesEntry } from '../components/qc/ProductionBatchesEntry';
+import { useConfirmModal } from '../components/ConfirmModal';
+
+interface Qc1ParamRow {
+  s_no: string;
+  batch_no: string;
+  date_time: string;
+  viscosity: string;
+  coverage: string;
+  levelling_test: string;
+  wetting_test: string;
+  adhesion_test: string;
+  mek_rub_test: string;
+  hardness: string;
+  recoating: string;
+  abrasion: string;
+  gloss_finish: string;
+  matt_finish: string;
+  product_name: string;
+  extra_1: string;
+  extra_2: string;
+}
+
+interface Qc1ObsCell {
+  water: string;
+  perfume: string;
+  dip_test: string;
+}
+
+interface Qc1FooterRow {
+  s_no: string;
+  batch_no: string;
+  checked_by_1: string;
+  checked_by_2: string;
+  date_time: string;
+  extra_1: string;
+  extra_2: string;
+  remarks: string;
+}
+
+interface Qc1HistoryLog {
+  batch_no?: string;
+  date_time?: string;
+  test_date?: string;
+  created_at?: string;
+  full_data?: {
+    main_qc_params?: Qc1ParamRow[];
+    observations?: Record<string, Qc1ObsCell[]>;
+    quality_verification?: Qc1FooterRow[];
+  };
+  [key: string]: unknown;
+}
+
+interface QcLiveBatch {
+  batch_no: string;
+  customer_name?: string;
+  product_name?: string;
+  prod_status?: string;
+  qc_status?: string;
+  [key: string]: unknown;
+}
+
+interface Qc2Row {
+  entry_id?: string | number;
+  date_time: string;
+  material_name: string;
+  mr_no: string;
+  lot_batch_no: string;
+  lot_no_batch_no?: string;
+  internal_batch_no: string;
+  report_date: string;
+  lab_approval: string;
+  checked_by_reporter: string;
+  checked_by_reporter_sign?: string;
+  head_sign: string;
+  rnd_sign: string;
+  rd_sign?: string;
+  qc_approval: string;
+  [key: string]: unknown;
+}
+
+interface Qc5Or7Row {
+  date_time: string;
+  product_name: string;
+  product_name_field?: string;
+  batch_no: string;
+  qty: string;
+  given_by: string;
+  given_to: string;
+  lab_person_sign: string;
+  [key: string]: unknown;
+}
+
+interface Qc6Row {
+  date_time: string;
+  product_name: string;
+  batch_no: string;
+  customer_name: string;
+  viscosity: string;
+  rt_50: string;
+  report_given_50: string;
+  rt_100: string;
+  report_given_100: string;
+  approval: string;
+  app?: string;
+  received_by: string;
+  received_by_sign?: string;
+  given_by: string;
+  given_by_sign?: string;
+  remarks: string;
+  [key: string]: unknown;
+}
+
+interface QcPaginatedPayload<T> {
+  items?: T[];
+  entries?: T[];
+  batches?: T[];
+}
 
 const parseAndFormatDate = (dateStr: string): string => {
   if (!dateStr || !dateStr.trim()) {
@@ -50,7 +166,7 @@ const parseAndFormatDate = (dateStr: string): string => {
     if (!isNaN(parsed.getTime())) {
       return parsed.toISOString().split('T')[0];
     }
-  } catch (e) {
+  } catch {
     // Ignore and fallback
   }
 
@@ -97,6 +213,7 @@ interface QcMainProps {
 }
 
 export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) => {
+  const { askConfirm, confirmModalElement } = useConfirmModal();
   const productName = sessionStorage.getItem('product_name') || '';
   const username = sessionStorage.getItem('username') || '';
 
@@ -105,9 +222,14 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   const debounceTimers = useRef<Record<string, number>>({});
 
   useEffect(() => {
-    setActiveTab('entry');
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setActiveTab('entry');
+    });
+    const timers = debounceTimers.current;
     return () => {
-      Object.values(debounceTimers.current).forEach(clearTimeout);
+      cancelled = true;
+      Object.values(timers).forEach(clearTimeout);
     };
   }, [activeSubView]);
 
@@ -147,7 +269,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   // ==========================================================================
   // 1. QC LAB REPORT REPLICA (QC1 - qc1.py)
   // ==========================================================================
-  const [qc1Params, setQc1Params] = useState<any[]>(() => {
+  const [qc1Params, setQc1Params] = useState<Qc1ParamRow[]>(() => {
     return Array.from({ length: 25 }, (_, i) => ({
       s_no: String(i + 1),
       batch_no: '',
@@ -169,9 +291,9 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     }));
   });
 
-  const [qc1Obs, setQc1Obs] = useState<Record<string, any[]>>(() => {
+  const [qc1Obs, setQc1Obs] = useState<Record<string, Qc1ObsCell[]>>(() => {
     const days = ["day_1", "day_2", "day_7", "day_15", "day_30", "day_180"];
-    const initialState: Record<string, any[]> = {};
+    const initialState: Record<string, Qc1ObsCell[]> = {};
     days.forEach(day => {
       initialState[day] = Array.from({ length: 25 }, () => ({
         water: '',
@@ -182,7 +304,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     return initialState;
   });
 
-  const [qc1Footer, setQc1Footer] = useState<any[]>(() => {
+  const [qc1Footer, setQc1Footer] = useState<Qc1FooterRow[]>(() => {
     return Array.from({ length: 25 }, (_, i) => ({
       s_no: String(i + 1),
       batch_no: '',
@@ -203,9 +325,9 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setQc1Params(prev => {
       const updated = [...prev];
       updated[idx] = { ...updated[idx], [field]: val };
-      debouncedQc1Save();
       return updated;
     });
+    debouncedQc1Save();
   };
 
   const updateQc1Obs = (dayKey: string, idx: number, field: string, val: string) => {
@@ -213,18 +335,18 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
       const updatedList = [...prev[dayKey]];
       updatedList[idx] = { ...updatedList[idx], [field]: val };
       const updatedObs = { ...prev, [dayKey]: updatedList };
-      debouncedQc1Save();
       return updatedObs;
     });
+    debouncedQc1Save();
   };
 
   const updateQc1Footer = (idx: number, field: string, val: string) => {
     setQc1Footer(prev => {
       const updated = [...prev];
       updated[idx] = { ...updated[idx], [field]: val };
-      debouncedQc1Save();
       return updated;
     });
+    debouncedQc1Save();
   };
 
   const debouncedQc1Save = () => {
@@ -312,9 +434,9 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     return padded.map((item, idx) => ({ ...item, s_no: String(idx + 1) }));
   };
 
-  const padObservations = (obsData: Record<string, any[]>): Record<string, any[]> => {
+  const padObservations = (obsData: Record<string, Qc1ObsCell[]>): Record<string, Qc1ObsCell[]> => {
     const days = ["day_1", "day_2", "day_7", "day_15", "day_30", "day_180"];
-    const padded: Record<string, any[]> = {};
+    const padded: Record<string, Qc1ObsCell[]> = {};
     days.forEach(day => {
       const list = obsData[day] || [];
       const paddedList = [...list];
@@ -531,7 +653,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
       ];
 
       const obsBody = Array.from({ length: 25 }).map((_, idx) => {
-        const row = [idx + 1];
+        const row: Array<string | number> = [idx + 1];
         ["day_1", "day_2", "day_7", "day_15", "day_30", "day_180"].forEach(day => {
           const r = qc1Obs[day][idx] || {};
           row.push(r.water || '', r.perfume || '', r.dip_test || '');
@@ -625,7 +747,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     })));
 
     const days = ["day_1", "day_2", "day_7", "day_15", "day_30", "day_180"];
-    const resetObs: Record<string, any[]> = {};
+    const resetObs: Record<string, Qc1ObsCell[]> = {};
     days.forEach(day => {
       resetObs[day] = Array.from({ length: 25 }, () => ({
         water: '',
@@ -653,7 +775,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
 
   // QC Lab History
   const [qc1HistoryQuery, setQc1HistoryQuery] = useState('');
-  const [qc1HistoryLogs, setQc1HistoryLogs] = useState<any[]>([]);
+  const [qc1HistoryLogs, setQc1HistoryLogs] = useState<Qc1HistoryLog[]>([]);
 
   const handleQc1HistorySearch = async () => {
     setLoading(true);
@@ -661,7 +783,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
 
     if (success && data && typeof data !== 'string') {
-      setQc1HistoryLogs((data as any).entries || []);
+      setQc1HistoryLogs((data as QcPaginatedPayload<Qc1HistoryLog>).entries || []);
       onShowToast('QC History loaded.', 'success');
     } else {
       onShowToast('No matching QC reports found.', 'info');
@@ -760,7 +882,6 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
       }
     } else if (targetSec === 'b') {
       if (targetCol < 0) {
-        targetSec = 'a';
         targetCol = 15;
         const colKeys = ['batch_no', 'date_time', 'viscosity', 'coverage', 'levelling_test', 'wetting_test', 'adhesion_test', 'mek_rub_test', 'hardness', 'recoating', 'abrasion', 'gloss_finish', 'matt_finish', 'product_name', 'extra_1', 'extra_2'];
         const id = `qc1-input-${targetRow}-${colKeys[targetCol]}`;
@@ -801,7 +922,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   // ==========================================================================
   // 2. LIVE QC RELEASE & APPROVALS (qc_live_approval.py)
   // ==========================================================================
-  const [liveBatches, setLiveBatches] = useState<any[]>([]);
+  const [liveBatches, setLiveBatches] = useState<QcLiveBatch[]>([]);
   const [liveSearchQuery, setLiveSearchQuery] = useState('');
 
   const loadLiveQCList = async () => {
@@ -810,11 +931,10 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
 
     if (success && data && typeof data !== 'string') {
-      const batches = (data as any).batches || [];
+      const batches = (data as QcPaginatedPayload<QcLiveBatch>).batches || [];
       // Filter client-side by liveSearchQuery if provided
       const filtered = liveSearchQuery.trim()
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        ? batches.filter((b: any) => 
+        ? batches.filter((b: QcLiveBatch) => 
             (b.batch_no || '').toLowerCase().includes(liveSearchQuery.toLowerCase()) ||
             (b.customer_name || '').toLowerCase().includes(liveSearchQuery.toLowerCase()) ||
             (b.product_name || '').toLowerCase().includes(liveSearchQuery.toLowerCase())
@@ -828,7 +948,10 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
 
   useEffect(() => {
     if (activeSubView === 'live_qc_approval') {
-      loadLiveQCList();
+      const timer = setTimeout(() => {
+        loadLiveQCList();
+      }, 250);
+      return () => clearTimeout(timer);
     }
   }, [activeSubView, liveSearchQuery]);
 
@@ -852,7 +975,13 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   };
 
   const handleDeleteBatch = async (batchNo: string) => {
-    if (window.confirm(`Are you sure you want to permanently delete batch '${batchNo}'?`)) {
+    const confirmed = await askConfirm({
+      title: 'Delete Batch',
+      message: `Are you sure you want to permanently delete batch '${batchNo}'?`,
+      confirmText: 'Permanently Delete',
+      variant: 'danger',
+    });
+    if (confirmed) {
       setLoading(true);
       const [success, response] = await LiveProductionAPI.deleteLiveProdBatch(productName, batchNo);
       setLoading(false);
@@ -867,18 +996,18 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   };
 
   const [qc2HistoryQuery, setQc2HistoryQuery] = useState('');
-  const [qc2HistoryLogs, setQc2HistoryLogs] = useState<any[]>([]);
+  const [qc2HistoryLogs, setQc2HistoryLogs] = useState<Qc2Row[]>([]);
 
   const [qc5HistoryQuery, setQc5HistoryQuery] = useState('');
-  const [qc5HistoryLogs, setQc5HistoryLogs] = useState<any[]>([]);
+  const [qc5HistoryLogs, setQc5HistoryLogs] = useState<Qc5Or7Row[]>([]);
 
   const [qc6HistoryQuery, setQc6HistoryQuery] = useState('');
-  const [qc6HistoryLogs, setQc6HistoryLogs] = useState<any[]>([]);
+  const [qc6HistoryLogs, setQc6HistoryLogs] = useState<Qc6Row[]>([]);
 
   const [qc7HistoryQuery, setQc7HistoryQuery] = useState('');
-  const [qc7HistoryLogs, setQc7HistoryLogs] = useState<any[]>([]);
+  const [qc7HistoryLogs, setQc7HistoryLogs] = useState<Qc5Or7Row[]>([]);
 
-  const [qc5Rows, setQc5Rows] = useState<any[]>(() => {
+  const [qc5Rows, setQc5Rows] = useState<Qc5Or7Row[]>(() => {
     return Array.from({ length: 20 }, () => ({
       date_time: '',
       product_name: '',
@@ -890,7 +1019,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     }));
   });
 
-  const [qc6Rows, setQc6Rows] = useState<any[]>(() => {
+  const [qc6Rows, setQc6Rows] = useState<Qc6Row[]>(() => {
     return Array.from({ length: 20 }, () => ({
       date_time: '',
       product_name: '',
@@ -908,7 +1037,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     }));
   });
 
-  const [qc7Rows, setQc7Rows] = useState<any[]>(() => {
+  const [qc7Rows, setQc7Rows] = useState<Qc5Or7Row[]>(() => {
     return Array.from({ length: 20 }, () => ({
       date_time: '',
       product_name: '',
@@ -947,7 +1076,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   // ==========================================================================
   // 4. RAW MATERIAL ENTRY QC (QC2 - qc2.py)
   // ==========================================================================
-  const [qc2Rows, setQc2Rows] = useState<any[]>(() => {
+  const [qc2Rows, setQc2Rows] = useState<Qc2Row[]>(() => {
     return Array.from({ length: 20 }, () => ({
       date_time: '',
       material_name: '',
@@ -1038,9 +1167,8 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
       setLoading(true);
       const [pastSuccess, pastData] = await RawMaterialAPI.getPastEntries(productName, undefined, undefined, undefined, 1, 20);
       setLoading(false);
-      if (pastSuccess && pastData && typeof pastData !== 'string' && (pastData as any).items?.length > 0) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const mapped = (pastData as any).items.map((item: any) => ({
+      if (pastSuccess && pastData && typeof pastData !== 'string' && ((pastData as QcPaginatedPayload<Qc2Row>).items?.length ?? 0) > 0) {
+        const mapped = ((pastData as QcPaginatedPayload<Qc2Row>).items || []).map((item: Qc2Row) => ({
           entry_id: item.entry_id || '',
           date_time: item.date_time ? item.date_time.split(' ')[0] : '',
           material_name: item.material_name || '',
@@ -1068,7 +1196,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
 
     if (success && data && typeof data !== 'string') {
-      setQc2HistoryLogs((data as any).items || []);
+      setQc2HistoryLogs((data as QcPaginatedPayload<Qc2Row>).items || []);
       onShowToast('Raw Material QC History loaded.', 'success');
     } else {
       onShowToast('No matching Raw Material QC records found.', 'info');
@@ -1117,7 +1245,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
 
   const handleQc2Save = async () => {
     const entriesToSave = qc2Rows.filter(r => r.material_name || r.lot_batch_no).map(r => ({
-      entry_id: r.entry_id || crypto.randomUUID(),
+      entry_id: r.entry_id || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `qc2-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`),
       date_time: r.date_time ? parseAndFormatDateTimeDb(r.date_time) : '',
       material_name: r.material_name || '',
       mr_no: r.mr_no || '',
@@ -1252,7 +1380,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
     
     if (success && data && typeof data !== 'string') {
-      const items = (data as any).items || [];
+      const items = (data as QcPaginatedPayload<Qc5Or7Row>).items || [];
       if (items.length > 0) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const mapped = items.map((item: any) => ({
@@ -1293,7 +1421,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
 
     if (success && data && typeof data !== 'string') {
-      setQc5HistoryLogs((data as any).items || []);
+      setQc5HistoryLogs((data as QcPaginatedPayload<Qc5Or7Row>).items || []);
       onShowToast('W-56 RND Trial History loaded.', 'success');
     } else {
       onShowToast('No matching W-56 RND trial records found.', 'info');
@@ -1450,7 +1578,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
     
     if (success && data && typeof data !== 'string') {
-      const items = (data as any).items || [];
+      const items = (data as QcPaginatedPayload<Qc6Row>).items || [];
       if (items.length > 0) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const mapped = items.map((item: any) => ({
@@ -1503,7 +1631,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
 
     if (success && data && typeof data !== 'string') {
-      setQc6HistoryLogs((data as any).items || []);
+      setQc6HistoryLogs((data as QcPaginatedPayload<Qc6Row>).items || []);
       onShowToast('Production Filtration History loaded.', 'success');
     } else {
       onShowToast('No matching Production filtration records found.', 'info');
@@ -1693,7 +1821,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
     
     if (success && data && typeof data !== 'string') {
-      const items = (data as any).items || [];
+      const items = (data as QcPaginatedPayload<Qc5Or7Row>).items || [];
       if (items.length > 0) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const mapped = items.map((item: any) => ({
@@ -1734,7 +1862,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setLoading(false);
 
     if (success && data && typeof data !== 'string') {
-      setQc7HistoryLogs((data as any).items || []);
+      setQc7HistoryLogs((data as QcPaginatedPayload<Qc5Or7Row>).items || []);
       onShowToast('Lab Return History loaded.', 'success');
     } else {
       onShowToast('No matching Lab return records found.', 'info');
@@ -1860,29 +1988,34 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   };
 
   useEffect(() => {
-    if (activeSubView === 'past_production_batches') {
-      setActiveTab('history');
-    } else if (activeSubView === 'past_rm_entries') {
-      setActiveTab('history');
-      handleQc2HistorySearch();
-    } else if (activeSubView === 'past_w-56_rnd_batches') {
-      setActiveTab('history');
-      handleQc5HistorySearch();
-    } else if (activeSubView === 'past_batches_filter') {
-      setActiveTab('history');
-      handleQc6HistorySearch();
-    } else if (activeSubView === 'past_lab_return_batches') {
-      setActiveTab('history');
-      handleQc7HistorySearch();
-    } else if (
-      activeSubView === 'production_batches_entry' ||
-      activeSubView === 'raw_material_entry' ||
-      activeSubView === 'w-56_rnd_batches_entry' ||
-      activeSubView === 'production_batches_filter' ||
-      activeSubView === 'lab_return_batches_entry'
-    ) {
-      setActiveTab('entry');
-    }
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (activeSubView === 'past_production_batches') {
+        setActiveTab('history');
+      } else if (activeSubView === 'past_rm_entries') {
+        setActiveTab('history');
+        void handleQc2HistorySearch();
+      } else if (activeSubView === 'past_w-56_rnd_batches') {
+        setActiveTab('history');
+        void handleQc5HistorySearch();
+      } else if (activeSubView === 'past_batches_filter') {
+        setActiveTab('history');
+        void handleQc6HistorySearch();
+      } else if (activeSubView === 'past_lab_return_batches') {
+        setActiveTab('history');
+        void handleQc7HistorySearch();
+      } else if (
+        activeSubView === 'production_batches_entry' ||
+        activeSubView === 'raw_material_entry' ||
+        activeSubView === 'w-56_rnd_batches_entry' ||
+        activeSubView === 'production_batches_filter' ||
+        activeSubView === 'lab_return_batches_entry'
+      ) {
+        setActiveTab('entry');
+      }
+    });
+    return () => { cancelled = true; };
   }, [activeSubView]);
 
   return (
@@ -1956,12 +2089,12 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                           backgroundColor: b.qc_status === 'ok' 
                             ? 'var(--color-success-light)' 
                             : b.qc_status === 'not_ok' 
-                              ? 'var(--color-danger-light)' 
+                              ? 'var(--color-error-light)' 
                               : 'var(--color-warning-light)',
                           color: b.qc_status === 'ok' 
                             ? 'var(--color-success)' 
                             : b.qc_status === 'not_ok' 
-                              ? 'var(--color-danger)' 
+                              ? 'var(--color-error)' 
                               : 'var(--color-warning)',
                           padding: '4px 10px',
                           borderRadius: '12px',
@@ -1975,6 +2108,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                         <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
                           <button 
                             onClick={() => handleSignOffBatch(b.batch_no, 'ok')} 
+                            disabled={loading}
                             className="btn-primary" 
                             style={{ backgroundColor: 'var(--color-success)', color: 'white', padding: '4px 10px', fontSize: '0.75rem', gap: '4px', boxShadow: 'none' }}
                           >
@@ -1982,6 +2116,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                           </button>
                           <button 
                             onClick={() => handleSignOffBatch(b.batch_no, 'not_ok')} 
+                            disabled={loading}
                             className="btn-danger" 
                             style={{ padding: '4px 10px', fontSize: '0.75rem', gap: '4px' }}
                           >
@@ -1989,6 +2124,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                           </button>
                           <button 
                             onClick={() => handleDeleteBatch(b.batch_no)} 
+                            disabled={loading}
                             className="btn-danger" 
                             style={{ padding: '4px 8px', height: '26px', width: '26px', minWidth: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                             title="Delete Batch"
@@ -2393,7 +2529,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                       </tr>
                     ) : (
                       qc1HistoryLogs.map((log, idx) => {
-                        const firstParam = log.full_data?.main_qc_params?.[0] || {};
+                        const firstParam: Partial<Qc1ParamRow> = log.full_data?.main_qc_params?.[0] || {};
                         return (
                           <tr key={idx}>
                             <td style={{ textAlign: 'center' }}>{idx + 1}</td>
@@ -3375,7 +3511,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
           background-color: var(--bg-card-hover);
         }
       `}</style>
-
+      {confirmModalElement}
     </div>
   );
 };

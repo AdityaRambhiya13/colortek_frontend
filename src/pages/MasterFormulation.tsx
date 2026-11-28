@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  BookOpen, Search, Calendar, RefreshCw, 
-  Download, Edit3, CheckCircle, Scale, Eye, ChevronLeft, ChevronRight, Play, Info,
+  BookOpen, RefreshCw, 
+  Download, Edit3, CheckCircle, Scale, ChevronLeft, ChevronRight, Play, Info,
   Plus, Image as ImageIcon, ZoomIn, UploadCloud, Trash2, Layers, History
 } from 'lucide-react';
 import { MasterFormulationAPI, LabFormulationsAPI, API_BASE_URL } from '../services/api';
@@ -16,10 +16,53 @@ interface MasterFormulationProps {
   onChangeView?: (view: string) => void;
 }
 
+interface MasterBatchListItem {
+  batch_no: string;
+  ref_no?: string;
+  product_name?: string;
+  customer_name?: string;
+  formula_date?: string;
+  date?: string;
+  is_temporary?: boolean;
+  is_approved?: boolean;
+  approved?: boolean;
+  [key: string]: unknown;
+}
+
+interface MasterInventoryItem {
+  sr: string;
+  material: string;
+  raw_material: string;
+  qty: string;
+  rounded_qty: string;
+  remarks: string;
+  percent?: string;
+  final_qty?: string;
+}
+
+interface MasterDetailData {
+  batch_no?: string;
+  product_name?: string;
+  ref_no?: string;
+  is_approved?: boolean;
+  approval_status?: string;
+  approved_by?: string;
+  approved_at?: string;
+  image_references?: string[];
+  form?: {
+    ref_no?: string;
+    image_references?: string[];
+    [key: string]: unknown;
+  };
+  inventory?: Array<Record<string, unknown>>;
+  tests?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
 export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, onShowToast, onChangeView }) => {
   const productName = sessionStorage.getItem('product_name') || '';
 
-  const [batches, setBatches] = useState<any[]>([]);
+  const [batches, setBatches] = useState<MasterBatchListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [entryLogOpen, setEntryLogOpen] = useState(false);
@@ -35,7 +78,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
 
   // Selected Batch Detail view
   const [selectedBatch, setSelectedBatch] = useState<string | null>(null);
-  const [detailData, setDetailData] = useState<any | null>(null);
+  const [detailData, setDetailData] = useState<MasterDetailData | null>(null);
   const [isEditing, setIsEditing] = useState(false);
 
   // Field states for standard and lab master formulation
@@ -65,8 +108,16 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
   // Grams recalculation
   const [grams, setGrams] = useState('100');
   const [autosaveStatus, setAutosaveStatus] = useState('');
-  const [localInventory, setLocalInventory] = useState<any[]>([]);
+  const [localInventory, setLocalInventory] = useState<MasterInventoryItem[]>([]);
   const autosaveTimer = useRef<number | null>(null);
+  const clearStatusTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autosaveTimer.current) window.clearTimeout(autosaveTimer.current);
+      if (clearStatusTimerRef.current) window.clearTimeout(clearStatusTimerRef.current);
+    };
+  }, []);
 
   // Attached Physical Sheet Images
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
@@ -74,9 +125,8 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
   const detailFileInputRef = useRef<HTMLInputElement>(null);
 
   const roleString = sessionStorage.getItem('user_roles') || sessionStorage.getItem('role') || sessionStorage.getItem('user_role') || '';
-  const username = (sessionStorage.getItem('username') || '').toLowerCase();
   const roles = roleString.split(',').map(r => r.trim().toLowerCase()).filter(Boolean);
-  const isAdmin = roles.includes('admin') || roles.includes('all') || username === 'admin' || username === 'adi' || roles.length >= 5;
+  const isAdmin = roles.includes('admin') || roles.includes('all');
   const [approving, setApproving] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
@@ -321,15 +371,15 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
       
       setGrams(String(data.grams || form['QUANTITY (Grams)'] || '100'));
       const rawInv = Array.isArray(data.inventory) ? data.inventory : [];
-      const inv = rawInv.map((item: any, idx: number) => ({
+      const inv: MasterInventoryItem[] = rawInv.map((item: Record<string, unknown>, idx: number) => ({
         sr: String(item.sr || idx + 1),
-        material: item.material || item.raw_material || '',
-        raw_material: item.raw_material || item.material || '',
+        material: String(item.material || item.raw_material || ''),
+        raw_material: String(item.raw_material || item.material || ''),
         qty: String(item.qty !== undefined && item.qty !== null ? item.qty : ''),
         rounded_qty: String(item.rounded_qty !== undefined && item.rounded_qty !== null ? item.rounded_qty : ''),
-        remarks: item.remarks || '',
-        percent: item.percent || '',
-        final_qty: item.final_qty || ''
+        remarks: String(item.remarks || ''),
+        percent: String(item.percent || ''),
+        final_qty: String(item.final_qty || '')
       }));
       setLocalInventory(inv.length > 0 ? inv : [{ sr: '1', remarks: '', material: '', raw_material: '', qty: '', rounded_qty: '' }]);
 
@@ -545,7 +595,8 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
       const [success, resDataOrMsg] = await MasterFormulationAPI.updateBatch(targetProdToUpdate, selectedBatch, updatedPayload);
       if (success) {
         setAutosaveStatus('✓ Recipe changes saved automatically');
-        setTimeout(() => setAutosaveStatus(''), 3000);
+        if (clearStatusTimerRef.current) window.clearTimeout(clearStatusTimerRef.current);
+        clearStatusTimerRef.current = window.setTimeout(() => setAutosaveStatus(''), 3000);
       } else {
         const errorMsg = typeof resDataOrMsg === 'string' ? resDataOrMsg : 'Failed to autosave changes';
         console.error('Master formulation autosave error:', errorMsg);
@@ -1019,6 +1070,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
                       {viewMode === 'lab_master_formulation' && (
                         <button
                           onClick={(e) => handleDeleteFormulation(row.batch_no, e)}
+                          disabled={loading}
                           title="Delete Lab Master Formulation"
                           style={{
                             padding: '4px 8px',
@@ -1103,7 +1155,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
                   </div>
                   <span style={{ fontSize: '0.75rem', color: '#3b82f6', fontWeight: 600 }}>Permanent Storage</span>
                 </div>
-              ) : Boolean(detailData.is_approved || detailData.approval_status === 'approved') ? (
+              ) : detailData.is_approved || detailData.approval_status === 'approved' ? (
                 <div style={{ padding: '12px 20px', borderRadius: '10px', background: '#f0fdf4', border: '1px solid #bbf7d0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#15803d', fontWeight: 700, fontSize: '0.9rem' }}>
                     <CheckCircle size={20} color="#16a34a" />
@@ -1403,7 +1455,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
                       {isEditing ? (
                         <input type="text" className="premium-field-input" value={refNo} onChange={e => handleParamChange('refNo', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} style={{ height: '28px', fontSize: '12px' }} />
                       ) : (
-                        <strong style={{ fontSize: '13px', color: '#1e293b' }}>{refNo || detailData.ref_no || detailData.form?.ref_no || '-'}</strong>
+                        <strong style={{ fontSize: '13px', color: '#1e293b' }}>{refNo || detailData.ref_no || (typeof detailData.form?.ref_no === 'string' ? detailData.form.ref_no : '') || '-'}</strong>
                       )}
                     </div>
                     <div style={{ background: '#ecfdf5', padding: '8px 12px', borderRadius: '8px', border: '1px solid #a7f3d0', display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -1437,7 +1489,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
                       {isEditing ? (
                         <input type="date" className="premium-field-input" value={formulaDate} onChange={e => handleParamChange('formulaDate', e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} style={{ height: '28px', fontSize: '12px' }} />
                       ) : (
-                        <strong style={{ fontSize: '13px', color: '#1e293b' }}>{formulaDate || date || detailData.form?.formula_date || '-'}</strong>
+                        <strong style={{ fontSize: '13px', color: '#1e293b' }}>{formulaDate || date || (typeof detailData.form?.formula_date === 'string' ? detailData.form.formula_date : '') || '-'}</strong>
                       )}
                     </div>
                     <div style={{ background: '#f8fafc', padding: '8px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -1703,7 +1755,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
                               <td colSpan={3} style={{ padding: '8px 10px', color: '#0f172a', border: '1px solid #cbd5e1' }}>TOTALS</td>
                               <td style={{ textAlign: 'right', padding: '8px 10px', color: '#475569', border: '1px solid #cbd5e1' }}>{totalQty.toFixed(2)}</td>
                               <td style={{ textAlign: 'right', padding: '8px 10px', color: '#475569', border: '1px solid #cbd5e1' }}>100.00%</td>
-                              <td style={{ textAlign: 'right', color: '#1d4ed8', padding: '8px 10px', border: '1px solid #cbd5e1' }}>{parseFloat(grams).toFixed(2)}</td>
+                              <td style={{ textAlign: 'right', color: '#1d4ed8', padding: '8px 10px', border: '1px solid #cbd5e1' }}>{(parseFloat(grams) || 0).toFixed(2)}</td>
                               <td style={{ textAlign: 'center', color: '#1d4ed8', padding: '8px 10px', border: '1px solid #cbd5e1' }}>{totalRounded.toFixed(2)}</td>
                               {isEditing && <td style={{ border: '1px solid #cbd5e1' }}></td>}
                             </tr>
@@ -1730,7 +1782,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
                 <Download size={14} /> Download Excel
               </button>
  
-              {isAdmin && viewMode === 'master_formulation' && !Boolean(detailData.is_approved || detailData.approval_status === 'approved') && (
+              {isAdmin && viewMode === 'master_formulation' && !(detailData.is_approved || detailData.approval_status === 'approved') && (
                 <button 
                   type="button"
                   onClick={() => handleApproveFormulation()}
@@ -2107,6 +2159,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
         }
         .flet-btn:active {
           transform: translateY(1px);
+        }
       `}</style>
 
       {/* Create Master Formulation Modal */}

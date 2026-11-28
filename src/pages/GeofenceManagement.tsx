@@ -6,7 +6,6 @@ import {
   ShieldCheck, 
   Settings, 
   RefreshCw, 
-  Sliders, 
   Crosshair,
   ExternalLink,
   Laptop,
@@ -31,7 +30,7 @@ export const GeofenceManagement: React.FC<GeofenceManagementProps> = ({ onShowTo
   const [saving, setSaving] = useState(false);
   const [detectingAdminLocation, setDetectingAdminLocation] = useState(false);
   const [adminLiveDistance, setAdminLiveDistance] = useState<number | null>(null);
-  const [adminLocationAccuracy, setAdminLocationAccuracy] = useState<number | null>(null);
+  const [, setAdminLocationAccuracy] = useState<number | null>(null);
 
   const fetchGeofenceConfig = async () => {
     setLoading(true);
@@ -54,7 +53,11 @@ export const GeofenceManagement: React.FC<GeofenceManagementProps> = ({ onShowTo
   };
 
   useEffect(() => {
-    fetchGeofenceConfig();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void fetchGeofenceConfig();
+    });
+    return () => { cancelled = true; };
   }, []);
 
   const handleSaveGeofence = async (e: React.FormEvent) => {
@@ -65,6 +68,10 @@ export const GeofenceManagement: React.FC<GeofenceManagementProps> = ({ onShowTo
 
     if (isNaN(lat) || isNaN(lon)) {
       onShowToast('Latitude and Longitude must be valid numbers.', 'warning');
+      return;
+    }
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      onShowToast('Latitude must be between -90 and 90, and Longitude between -180 and 180.', 'warning');
       return;
     }
     if (isNaN(radius) || radius <= 0) {
@@ -807,7 +814,11 @@ export const GeofenceManagement: React.FC<GeofenceManagementProps> = ({ onShowTo
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '0.76rem', color: '#94a3b8' }}>
               <span>💡 Right-click your building on Google Maps to copy exact numbers, or click &ldquo;Auto-Detect&rdquo;.</span>
-              {parseFloat(geofenceLat) !== 0 && parseFloat(geofenceLon) !== 0 && (
+              {(() => {
+                const latNum = parseFloat(geofenceLat);
+                const lonNum = parseFloat(geofenceLon);
+                return Number.isFinite(latNum) && Number.isFinite(lonNum) && latNum !== 0 && lonNum !== 0;
+              })() && (
                 <a
                   href={`https://www.google.com/maps?q=${geofenceLat},${geofenceLon}`}
                   target="_blank"

@@ -187,7 +187,9 @@ try {
   if (typeof window !== 'undefined' && window.localStorage && API_BASE_URL) {
     window.localStorage.setItem('colortek_api_base_url', API_BASE_URL);
   }
-} catch {}
+} catch {
+  // ignore localStorage access failures
+}
 
 axios.defaults.withCredentials = true;
 
@@ -237,7 +239,9 @@ apiClient.interceptors.request.use(
                 config.data = JSON.stringify(parsed);
               }
             }
-          } catch (e) {}
+          } catch {
+            // ignore non-JSON payload strings
+          }
         } else if (config.data instanceof FormData) {
           if (config.data.has('csrf_token')) {
             config.data.set('csrf_token', csrfToken);
@@ -427,6 +431,7 @@ export const AuthAPI = {
       }
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return [success, data] as [boolean, any];
   },
 
@@ -451,6 +456,7 @@ export const AuthAPI = {
       sessionStorage.setItem('is_admin', 'true');
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return [success, data] as [boolean, any];
   },
 
@@ -485,18 +491,19 @@ export const AuthAPI = {
       }
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return [success, data] as [boolean, any];
   },
 
   checkAdminStatus: async (username: string) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     return handleResponse<{ username: string; is_admin: boolean }>(
       axios.get(`${API_BASE_URL}/auth/check-admin-status`, { params: { username } })
     );
   },
 
   getAccessibleProducts: async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     return handleResponse<{ products: string[] }>(apiClient.get('/auth/user-products'));
   },
 
@@ -506,6 +513,7 @@ export const AuthAPI = {
     if (success && typeof data !== 'string' && data?.accessible_products && Array.isArray(data.accessible_products) && data.accessible_products.length > 0) {
       sessionStorage.setItem('available_products', JSON.stringify(data.accessible_products));
     }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return [success, data] as [boolean, any];
   },
 
@@ -761,7 +769,15 @@ export const LabFormulationsAPI = {
   uploadOCRImage: async (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    return handleResponse<any>(apiClient.post('/lab_formulations/ocr_upload', formData, {
+    return handleResponse<{
+      status: string;
+      detail?: string;
+      data?: {
+        batch_no?: string;
+        materials?: Array<{ material: string; qty: string }>;
+        tests?: Array<{ test_name: string; result: string }>;
+      };
+    }>(apiClient.post('/lab_formulations/ocr_upload', formData, {
       headers: {
         'Content-Type': 'multipart/form-data'
       }

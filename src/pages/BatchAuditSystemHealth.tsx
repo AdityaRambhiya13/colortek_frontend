@@ -12,12 +12,14 @@ import {
   type BatchNoDuplicateGroup,
   type BatchDetailResponseAdmin
 } from '../services/api';
+import { useConfirmModal } from '../components/ConfirmModal';
 
 interface BatchAuditSystemHealthProps {
   onShowToast: (msg: string, type: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
 export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ onShowToast }) => {
+  const { askConfirm, confirmModalElement } = useConfirmModal();
   const [activeTab, setActiveTab] = useState<'audit' | 'health'>('audit');
 
   // Health Data State
@@ -30,7 +32,14 @@ export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ 
   const [formulaDuplicates, setFormulaDuplicates] = useState<FormulaDuplicateGroup[]>([]);
   const [batchNoDuplicates, setBatchNoDuplicates] = useState<BatchNoDuplicateGroup[]>([]);
   const [availableProducts, setAvailableProducts] = useState<string[]>([]);
-  const [auditSummary, setAuditSummary] = useState<any>(null);
+  const [auditSummary, setAuditSummary] = useState<{
+    total_formula_groups?: number;
+    total_formula_batches?: number;
+    total_batch_no_groups?: number;
+    total_duplicate_batches?: number;
+    total_scanned?: number;
+    [key: string]: unknown;
+  } | null>(null);
 
   // Filters
   const [selectedProduct, setSelectedProduct] = useState<string>('all');
@@ -103,15 +112,21 @@ export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ 
     }
   };
 
-  // Initial Load
+  // Re-fetch audit when filters or mount happen
   useEffect(() => {
-    fetchSystemHealth();
-    fetchDuplicateBatches();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void fetchSystemHealth();
+    });
+    return () => { cancelled = true; };
   }, []);
 
-  // Re-fetch audit when filters change
   useEffect(() => {
-    fetchDuplicateBatches();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void fetchDuplicateBatches();
+    });
+    return () => { cancelled = true; };
   }, [selectedProduct, duplicateMode, scopeFilter]);
 
   // Handle Search on Enter
@@ -181,7 +196,13 @@ export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ 
 
   // Trigger DB Backup
   const handleTriggerBackup = async () => {
-    if (!window.confirm('Create a complete system database backup now?')) return;
+    const confirmed = await askConfirm({
+      title: 'Create Database Backup',
+      message: 'Create a complete system database backup now?',
+      confirmText: 'Create Backup',
+      variant: 'info',
+    });
+    if (!confirmed) return;
     setBackingUp(true);
     const [success, data] = await AdminAPI.triggerBackup();
     setBackingUp(false);
@@ -631,7 +652,7 @@ export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ 
                   outline: 'none'
                 }}
                 value={scopeFilter}
-                onChange={e => setScopeFilter(e.target.value as any)}
+                onChange={e => setScopeFilter(e.target.value as 'all' | 'lab' | 'cms')}
               >
                 <option value="all">All Ledgers</option>
                 <option value="lab">Lab Formulations</option>
@@ -1189,7 +1210,7 @@ export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ 
                   padding: '2px 8px',
                   borderRadius: '12px'
                 }}>
-                  {healthData?.database?.status.toUpperCase() || 'ONLINE'}
+                  {healthData?.database?.status?.toUpperCase() || 'ONLINE'}
                 </span>
               </div>
 
@@ -1254,11 +1275,15 @@ export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.85rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ color: '#cbd5e1' }}>Master Secret Key:</span>
-                  <span style={{ color: '#34d399', fontWeight: 600 }}>Configured & Verified</span>
+                  <span style={{ color: healthData?.encryption?.crypto_roundtrip_test ? '#34d399' : '#f87171', fontWeight: 600 }}>
+                    {healthData?.encryption?.crypto_roundtrip_test ? 'Configured & Verified' : 'Check Failed'}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ color: '#cbd5e1' }}>AES-256-GCM Round-trip:</span>
-                  <span style={{ color: '#34d399', fontWeight: 600 }}>Self-Test Passed</span>
+                  <span style={{ color: healthData?.encryption?.crypto_roundtrip_test ? '#34d399' : '#f87171', fontWeight: 600 }}>
+                    {healthData?.encryption?.crypto_roundtrip_test ? 'Self-Test Passed' : 'Self-Test Failed'}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ color: '#cbd5e1' }}>Loaded Tenant Ciphers:</span>
@@ -1279,14 +1304,14 @@ export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ 
                   <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: '#ffffff' }}>Storage & Backup Paths</h3>
                 </div>
                 <span style={{
-                  backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                  color: '#34d399',
+                  backgroundColor: (healthData?.storage?.uploads_dir_ok && healthData?.storage?.backups_dir_ok && healthData?.storage?.exports_dir_ok) ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                  color: (healthData?.storage?.uploads_dir_ok && healthData?.storage?.backups_dir_ok && healthData?.storage?.exports_dir_ok) ? '#34d399' : '#f87171',
                   fontSize: '0.75rem',
                   fontWeight: 700,
                   padding: '2px 8px',
                   borderRadius: '12px'
                 }}>
-                  WRITABLE
+                  {(healthData?.storage?.uploads_dir_ok && healthData?.storage?.backups_dir_ok && healthData?.storage?.exports_dir_ok) ? 'WRITABLE' : 'DEGRADED'}
                 </span>
               </div>
 
@@ -1604,6 +1629,7 @@ export const BatchAuditSystemHealth: React.FC<BatchAuditSystemHealthProps> = ({ 
           </div>
         </div>
       )}
+      {confirmModalElement}
     </div>
   );
 };

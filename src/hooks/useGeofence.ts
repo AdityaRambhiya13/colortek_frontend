@@ -157,13 +157,23 @@ export function useGeofence(enabled: boolean = true): GeofenceState {
 
   useEffect(() => {
     if (!enabled) {
-      setIsChecking(false);
-      setIsInside(true);
-      setError(null);
-      return;
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) {
+          setIsChecking(false);
+          setIsInside(true);
+          setError(null);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
     }
 
-    refreshLocation();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) refreshLocation();
+    });
 
     // Set up continuous location watcher
     if ('geolocation' in navigator) {
@@ -188,6 +198,7 @@ export function useGeofence(enabled: boolean = true): GeofenceState {
     }, 45000);
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
       if (watchIdRef.current !== null && 'geolocation' in navigator) {
         navigator.geolocation.clearWatch(watchIdRef.current);

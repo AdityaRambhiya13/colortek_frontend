@@ -1,20 +1,81 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Beaker, Search, Filter, RefreshCw, FileSpreadsheet, ArrowLeft, ArrowRight,
-  AlertTriangle, Copy, Trash2, CheckCircle2, ChevronLeft, ChevronRight, HelpCircle, Building,
-  Edit3, ZoomIn, Bell, Info, Printer, Star, Lock, Key, ShieldCheck, Eye, EyeOff
-} from 'lucide-react';
+import { RefreshCw, AlertTriangle, Printer, Star, Lock } from 'lucide-react';
 import { CmsNotifications } from './Cms/components/CmsNotifications';
 import { StarRatingModal } from './Cms/components/StarRatingModal';
 import { BatchModificationModal } from './Cms/components/BatchModificationModal';
 import { LightboxModal } from './Cms/components/LightboxModal';
-import { FormulationPanel } from './Cms/components/FormulationPanel';
-import { DuplicateOverlay } from './Cms/components/DuplicateOverlay';
+import { FormulationPanel, type DuplicateMatchRecord } from './Cms/components/FormulationPanel';
 import { useExports } from './Cms/hooks/useExports';
-import { ComplaintRepairBpbsPanel } from './Cms/components/ComplaintRepairBpbsPanel';
-import { CMSAPI, LabPastFormulationsAPI, RMPastFormulationsAPI, LabFormulationsAPI, RMFormulationsAPI, RawMaterialAPI, RepairedFormulationsAPI, API_BASE_URL, NotificationsAPI, AuthAPI } from '../services/api';
-import * as XLSX from '../xlsxWrapper';
-import { jsPDF } from 'jspdf';
+import { LabPastFormulationsAPI, RMPastFormulationsAPI, LabFormulationsAPI, RMFormulationsAPI, RawMaterialAPI, RepairedFormulationsAPI, NotificationsAPI, AuthAPI } from '../services/api';
+
+interface CmsRawMaterialRecord {
+  sr?: string | number;
+  sr_no?: string | number;
+  mr?: string;
+  mr_no?: string;
+  material?: string;
+  raw_material?: string;
+  qty?: string | number;
+  solid?: string | number;
+  [key: string]: unknown;
+}
+
+interface CmsTestRecord {
+  method?: string;
+  standard?: string;
+  result?: string;
+  [key: string]: unknown;
+}
+
+interface CmsModifiedDiffPayload {
+  summary_text?: string;
+  field_diffs?: Record<string, { old?: string; new?: string }>;
+  materials_diff?: Array<{
+    index?: number;
+    raw_material?: string;
+    old_material?: string;
+    old_qty?: string | number | null;
+    is_new?: boolean;
+    qty_changed?: boolean;
+    material_changed?: boolean;
+    solid_changed?: boolean;
+  }>;
+  tests_diff?: Array<{
+    index?: number;
+    method?: string;
+    old_result?: string;
+    is_new?: boolean;
+    result_changed?: boolean;
+    standard_changed?: boolean;
+  }>;
+}
+
+interface CmsPastBatchRecord {
+  id?: string | number;
+  ref_no?: string;
+  batch_no?: string;
+  product_name?: string;
+  product?: string;
+  rm_name_lot_no?: string;
+  rm_lot?: string;
+  rm_name?: string;
+  test_date?: string;
+  report_date?: string;
+  formula_date?: string;
+  approval_status?: string;
+  approval_comments?: string;
+  remarks?: string;
+  is_starred?: boolean;
+  ok_rating?: string;
+  is_modified?: boolean;
+  modified_at?: string;
+  modified_by?: string;
+  modified_details?: string | CmsModifiedDiffPayload;
+  form_data?: string[];
+  inventory?: Array<CmsRawMaterialRecord | (string | number | undefined)[]>;
+  tests?: Array<CmsTestRecord | (string | undefined)[]>;
+  [key: string]: unknown;
+}
 
 interface CmsMainProps {
   activeSubView: string;
@@ -85,16 +146,16 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
 
   // Complaint Repair mode states
   const [isComplaintMode, setIsComplaintMode] = useState(false);
-  const [bpbsData, setBpbsData] = useState<any | null>(null);
-  const [imageReferences, setImageReferences] = useState<string[]>([]);
+  const [bpbsData, setBpbsData] = useState<Record<string, unknown> | null>(null);
+  const [, setImageReferences] = useState<string[]>([]);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
-  const [complaintOriginInfo, setComplaintOriginInfo] = useState<any | null>(null);
+  const [complaintOriginInfo, setComplaintOriginInfo] = useState<{ product_name?: string; batch_no?: string } | null>(null);
 
   // Batch modification authorization state
   const [modifyAuthModalOpen, setModifyAuthModalOpen] = useState(false);
   const [batchToModify, setBatchToModify] = useState<{ batchNo: string; side: 'left' | 'right'; isLab: boolean } | null>(null);
-  const [modifyPasswordInput, setModifyPasswordInput] = useState('');
-  const [showModifyPassword, setShowModifyPassword] = useState(false);
+  const [, setModifyPasswordInput] = useState('');
+  const [, setShowModifyPassword] = useState(false);
   const [modifyPasswordError, setModifyPasswordError] = useState('');
   const [modifyAuthLoading, setModifyAuthLoading] = useState(false);
 
@@ -174,25 +235,28 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
 
   // Loader & Dialog controllers
   const [loading, setLoading] = useState(false);
-  const [duplicateMatchesLeft, setDuplicateMatchesLeft] = useState<any[]>([]); // matches Left formulation, shown on Right panel
-  const [duplicateMatchesRight, setDuplicateMatchesRight] = useState<any[]>([]); // matches Right formulation, shown on Left panel
-  const [matchedBatchSide, setMatchedBatchSide] = useState<'left' | 'right'>('left');
+  const [duplicateMatchesLeft, setDuplicateMatchesLeft] = useState<DuplicateMatchRecord[]>([]); // matches Left formulation, shown on Right panel
+  const [duplicateMatchesRight, setDuplicateMatchesRight] = useState<DuplicateMatchRecord[]>([]); // matches Right formulation, shown on Left panel
+  const [, setMatchedBatchSide] = useState<'left' | 'right'>('left');
 
   // Symmetrical detailed duplicate states
-  const [duplicateDetailsLeft, setDuplicateDetailsLeft] = useState<any | null>(null);
+  const [duplicateDetailsLeft, setDuplicateDetailsLeft] = useState<Record<string, unknown> | null>(null);
   const [selectedDuplicateBatchNoLeft, setSelectedDuplicateBatchNoLeft] = useState<string | null>(null);
-  const [duplicateDetailsRight, setDuplicateDetailsRight] = useState<any | null>(null);
+  const [duplicateDetailsRight, setDuplicateDetailsRight] = useState<Record<string, unknown> | null>(null);
   const [selectedDuplicateBatchNoRight, setSelectedDuplicateBatchNoRight] = useState<string | null>(null);
 
   const fetchDuplicateDetails = async (batchNo: string, side: 'left' | 'right') => {
-    const [success, data] = await LabFormulationsAPI.getBatchDetail(batchNo, productName);
+    const fetchApi = activeSubView === 'rm_testing'
+      ? RMFormulationsAPI.getBatchDetail
+      : LabFormulationsAPI.getBatchDetail;
+    const [success, data] = await fetchApi(batchNo, productName);
     if (success && typeof data !== 'string') {
       if (side === 'left') {
         setSelectedDuplicateBatchNoLeft(batchNo);
-        setDuplicateDetailsLeft(data);
+        setDuplicateDetailsLeft(data as Record<string, unknown>);
       } else {
         setSelectedDuplicateBatchNoRight(batchNo);
-        setDuplicateDetailsRight(data);
+        setDuplicateDetailsRight(data as Record<string, unknown>);
       }
     }
   };
@@ -203,11 +267,11 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
   // --------------------------------------------------------------------------
   // STATE DEFINITIONS FOR THE PAST ENTRIES GRID VIEW
   // --------------------------------------------------------------------------
-  const [pastBatches, setPastBatches] = useState<any[]>([]);
+  const [pastBatches, setPastBatches] = useState<CmsPastBatchRecord[]>([]);
   const [pastCurrentPage, setPastCurrentPage] = useState(1);
   const [pastTotalPages, setPastTotalPages] = useState(1);
   const [pastSearchTerm, setPastSearchTerm] = useState('');
-  const [selectedBatchDetails, setSelectedBatchDetails] = useState<any | null>(null);
+  const [, setSelectedBatchDetails] = useState<Record<string, unknown> | null>(null);
 
   // --------------------------------------------------------------------------
   // AUTO-CALCULATION OF WEIGHTS
@@ -351,7 +415,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
     };
 
     setLoading(true);
-    const [success, response] = await RepairedFormulationsAPI.createNewTrial(complaintOriginInfo.product_name, trialPayload);
+    const [success, response] = await RepairedFormulationsAPI.createNewTrial(complaintOriginInfo.product_name || productName || '', trialPayload);
     setLoading(false);
 
     if (success) {
@@ -375,9 +439,18 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
     }
   };
 
+  // Real-time automatic duplicate checking state
+  const [lastCheckedLeftKey, setLastCheckedLeftKey] = useState<string>('');
+  const [lastCheckedRightKey, setLastCheckedRightKey] = useState<string>('');
+  const [dismissedDuplicatesLeft, setDismissedDuplicatesLeft] = useState<Set<string>>(new Set());
+  const [dismissedDuplicatesRight, setDismissedDuplicatesRight] = useState<Set<string>>(new Set());
+
   // Check and load complaint details if in complaint repair context
   useEffect(() => {
-    if (activeSubView === 'lab_formulations') {
+    if (activeSubView !== 'lab_formulations') return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
       const cmsContext = sessionStorage.getItem('cms_context');
       const dataStr = sessionStorage.getItem('complaint_data_to_load_in_cms');
       const bpbsStr = sessionStorage.getItem('bpbs_data_to_load_in_cms');
@@ -403,8 +476,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
             setRightRemarks(parsed.remarks || '');
             
             // Map inventory rows and fill up to 25 rows
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const inventory = (parsed.inventory || []).map((i: any) => ({
+            const inventory = (parsed.inventory || []).map((i: CmsRawMaterialRecord) => ({
               sr: i.sr_no ? i.sr_no.toString() : (i.sr ? i.sr.toString() : ''),
               material: i.raw_material || i.material || '',
               qty: i.qty !== undefined ? i.qty.toString() : '',
@@ -419,11 +491,10 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
             
             // Merge test results into Right panel test methods
             const defaultTestRows = initializeTestRows();
-            const incomingTests = parsed.tests || [];
+            const incomingTests: CmsTestRecord[] = parsed.tests || [];
             
-            const incomingMap = new Map();
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            incomingTests.forEach((t: any) => {
+            const incomingMap = new Map<string, CmsTestRecord>();
+            incomingTests.forEach((t: CmsTestRecord) => {
               if (t.method) {
                 incomingMap.set(t.method.toUpperCase(), t);
               }
@@ -442,8 +513,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
             
             // Append any non-standard incoming tests
             const defaultMethods = new Set(defaultTestRows.map(d => d.method.toUpperCase()));
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            incomingTests.forEach((t: any) => {
+            incomingTests.forEach((t: CmsTestRecord) => {
               if (t.method && !defaultMethods.has(t.method.toUpperCase())) {
                 mergedTests.push({
                   method: t.method,
@@ -492,85 +562,81 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
           console.error('Error loading complaint data in CMS:', e);
         }
       }
-    }
+    });
+    return () => { cancelled = true; };
   }, [activeSubView]);
-
-  // Re-run whenever quantities change
-  useEffect(() => {
-    if (activeSubView === 'lab_formulations' || activeSubView === 'rm_testing') {
-      checkLiveCrossDuplicates();
-    }
-  }, [leftRows, rightRows]);
 
   // Reset duplicate matches state and spreadsheet panels when active view changes
   useEffect(() => {
-    setDuplicateMatchesLeft([]);
-    setDuplicateMatchesRight([]);
-    setDuplicateDetailsLeft(null);
-    setSelectedDuplicateBatchNoLeft(null);
-    setDuplicateDetailsRight(null);
-    setSelectedDuplicateBatchNoRight(null);
-    setDismissedDuplicatesLeft(new Set());
-    setDismissedDuplicatesRight(new Set());
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setDuplicateMatchesLeft([]);
+      setDuplicateMatchesRight([]);
+      setDuplicateDetailsLeft(null);
+      setSelectedDuplicateBatchNoLeft(null);
+      setDuplicateDetailsRight(null);
+      setSelectedDuplicateBatchNoRight(null);
+      setDismissedDuplicatesLeft(new Set());
+      setDismissedDuplicatesRight(new Set());
 
-    // Reset spreadsheet states to prevent data bleeding between tabs (Lab Formulations vs RM Testing)
-    const activeProd = (sessionStorage.getItem('product_name') || '').replace(/_/g, ' ').toUpperCase();
-    setLeftForm({ refNo: '', batchNo: '', product: activeProd, rmLot: '', rmName: '', testDate: '', reportDate: '', formulaDate: '' });
-    setLeftOriginalBatchNo('');
-    setLeftRows(initializeRows());
-    setLeftTestRows(initializeTestRows());
-    setLeftRemarks('');
-    setLeftStatus('Select');
-    setLeftApprovedBy('');
+      // Reset spreadsheet states to prevent data bleeding between tabs (Lab Formulations vs RM Testing)
+      const activeProd = (sessionStorage.getItem('product_name') || '').replace(/_/g, ' ').toUpperCase();
+      setLeftForm({ refNo: '', batchNo: '', product: activeProd, rmLot: '', rmName: '', testDate: '', reportDate: '', formulaDate: '' });
+      setLeftOriginalBatchNo('');
+      setLeftRows(initializeRows());
+      setLeftTestRows(initializeTestRows());
+      setLeftRemarks('');
+      setLeftStatus('Select');
+      setLeftApprovedBy('');
 
-    setRightForm({ refNo: '', batchNo: '', product: activeProd, rmLot: '', rmName: '', testDate: '', reportDate: '', formulaDate: '' });
-    setRightOriginalBatchNo('');
-    setRightRows(initializeRows());
-    setRightTestRows(initializeTestRows());
-    setRightRemarks('');
-    setRightStatus('Select');
-    setRightApprovedBy('');
-    
-    setLastCheckedLeftKey('');
-    setLastCheckedRightKey('');
+      setRightForm({ refNo: '', batchNo: '', product: activeProd, rmLot: '', rmName: '', testDate: '', reportDate: '', formulaDate: '' });
+      setRightOriginalBatchNo('');
+      setRightRows(initializeRows());
+      setRightTestRows(initializeTestRows());
+      setRightRemarks('');
+      setRightStatus('Select');
+      setRightApprovedBy('');
+      
+      setLastCheckedLeftKey('');
+      setLastCheckedRightKey('');
+    });
+    return () => { cancelled = true; };
   }, [activeSubView]);
-
-  // Real-time automatic duplicate checking state
-  const [lastCheckedLeftKey, setLastCheckedLeftKey] = useState<string>('');
-  const [lastCheckedRightKey, setLastCheckedRightKey] = useState<string>('');
-  const [dismissedDuplicatesLeft, setDismissedDuplicatesLeft] = useState<Set<string>>(new Set());
-  const [dismissedDuplicatesRight, setDismissedDuplicatesRight] = useState<Set<string>>(new Set());
-
-  // Real-time debounced database duplicate check for lab formulations (symmetrical)
-  useEffect(() => {
-    if (activeSubView !== 'lab_formulations') return;
-
-    const handler = setTimeout(() => {
-      autoCheckDuplicates('left');
-      autoCheckDuplicates('right');
-    }, 1000); // 1-second debounce to allow typing
-
-    return () => clearTimeout(handler);
-  }, [leftRows, rightRows, activeSubView]);
 
   // Clear checks and dismissed list when product workspace changes
   useEffect(() => {
-    setLastCheckedLeftKey('');
-    setLastCheckedRightKey('');
-    setDismissedDuplicatesLeft(new Set());
-    setDismissedDuplicatesRight(new Set());
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setLastCheckedLeftKey('');
+      setLastCheckedRightKey('');
+      setDismissedDuplicatesLeft(new Set());
+      setDismissedDuplicatesRight(new Set());
+    });
+    return () => { cancelled = true; };
   }, [productName]);
 
   // Clear checks and dismissed list when Left batch number changes
   useEffect(() => {
-    setLastCheckedLeftKey('');
-    setDismissedDuplicatesLeft(new Set());
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setLastCheckedLeftKey('');
+      setDismissedDuplicatesLeft(new Set());
+    });
+    return () => { cancelled = true; };
   }, [leftForm.batchNo]);
 
   // Clear checks and dismissed list when Right batch number changes
   useEffect(() => {
-    setLastCheckedRightKey('');
-    setDismissedDuplicatesRight(new Set());
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setLastCheckedRightKey('');
+      setDismissedDuplicatesRight(new Set());
+    });
+    return () => { cancelled = true; };
   }, [rightForm.batchNo]);
 
   // Excel-like Keyboard navigation logic (arrows, Tab, Shift+Tab, and Enter)
@@ -658,8 +724,8 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
         }
         if (nextInput) {
           nextInput.focus();
-          if ('select' in nextInput && typeof (nextInput as any).select === 'function') {
-            (nextInput as any).select();
+          if (nextInput instanceof HTMLInputElement || nextInput instanceof HTMLTextAreaElement) {
+            nextInput.select();
           }
         }
       }
@@ -727,8 +793,8 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
         const nextInput = document.querySelector(selector) as HTMLElement;
         if (nextInput) {
           nextInput.focus();
-          if ('select' in nextInput && typeof (nextInput as any).select === 'function') {
-            (nextInput as any).select();
+          if (nextInput instanceof HTMLInputElement || nextInput instanceof HTMLTextAreaElement) {
+            nextInput.select();
           }
         }
       }
@@ -744,7 +810,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
         ) as HTMLElement;
         if (firstCell) {
           firstCell.focus();
-          if ('select' in firstCell) (firstCell as any).select();
+          if (firstCell instanceof HTMLInputElement || firstCell instanceof HTMLTextAreaElement) firstCell.select();
         }
       }
     }
@@ -753,7 +819,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
   // Normalization utils matching Python duplicate models
   const normalizeMaterialName = (name: string) => {
     if (!name) return '';
-    let clean = name.toLowerCase().replace(/[^a-zA-Z0-9]/g, '').trim();
+    const clean = name.toLowerCase().replace(/[^a-zA-Z0-9]/g, '').trim();
     if (clean.startsWith('r') && /^\d+$/.test(clean.slice(1))) {
       return `r${clean.slice(1).padStart(3, '0')}`;
     }
@@ -893,6 +959,28 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
     }
   };
 
+  // Re-run whenever quantities change
+  useEffect(() => {
+    if (activeSubView !== 'lab_formulations' && activeSubView !== 'rm_testing') return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) checkLiveCrossDuplicates();
+    });
+    return () => { cancelled = true; };
+  }, [leftRows, rightRows, activeSubView]);
+
+  // Real-time debounced database duplicate check for lab formulations (symmetrical)
+  useEffect(() => {
+    if (activeSubView !== 'lab_formulations') return;
+
+    const handler = setTimeout(() => {
+      void autoCheckDuplicates('left');
+      void autoCheckDuplicates('right');
+    }, 1000); // 1-second debounce to allow typing
+
+    return () => clearTimeout(handler);
+  }, [leftRows, rightRows, activeSubView]);
+
   const handleDismissDuplicatesLeft = () => {
     const materials = leftRows
       .map(r => [normalizeMaterialName(r.material), parseFloat(r.qty).toFixed(2)] as [string, string])
@@ -931,28 +1019,6 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
 
   const [leftFilterType, setLeftFilterType] = useState('material_diff_qty');
   const [rightFilterType, setRightFilterType] = useState('material_diff_qty');
-
-  const btnStyle = (type: 'primary' | 'danger' | 'warning' | 'success') => {
-    const bg = type === 'primary' ? 'var(--primary-color)' 
-             : type === 'danger' ? 'var(--color-error)'
-             : type === 'warning' ? 'var(--color-warning)'
-             : 'var(--color-success)';
-    return {
-      backgroundColor: bg,
-      color: '#ffffff',
-      border: 'none',
-      borderRadius: 'var(--radius-md)',
-      padding: '6px 12px',
-      fontWeight: 500,
-      fontSize: '0.8rem',
-      cursor: 'pointer',
-      display: 'inline-flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: '6px',
-      transition: 'opacity 0.2s',
-    } as React.CSSProperties;
-  };
 
   const handleAddRow = (side: 'left' | 'right') => {
     const setRows = side === 'left' ? setLeftRows : setRightRows;
@@ -1260,8 +1326,9 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
     if (useCamera) {
       input.setAttribute('capture', 'environment');
     }
-    input.onchange = async (e: any) => {
-      const file = e.target.files[0];
+    input.onchange = async (e: Event) => {
+      const target = e.target as HTMLInputElement;
+      const file = target.files?.[0];
       if (!file) return;
       
       try {
@@ -1270,7 +1337,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
         
         const [success, response] = await LabFormulationsAPI.uploadOCRImage(file);
         
-        if (success && response && response.data) {
+        if (success && typeof response !== 'string' && response?.data) {
           const setRows = side === 'left' ? setLeftRows : setRightRows;
           const rows = side === 'left' ? leftRows : rightRows;
           const setForm = side === 'left' ? setLeftForm : setRightForm;
@@ -1283,15 +1350,15 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
           if (emptyIdx === -1) emptyIdx = newRows.length; // append if full
           
           // Handle new response format: { batch_no: "...", materials: [...], tests: [...] }
-          const materialsList = Array.isArray(response.data) ? response.data : (response.data.materials || []);
-          const testsList = response.data.tests || [];
+          const materialsList = (response.data.materials || []) as Array<{ material?: string; qty?: string | number }>;
+          const testsList = (response.data.tests || []) as Array<{ test_name?: string; result?: string }>;
           const batchNo = response.data.batch_no || '';
 
           if (batchNo) {
             setForm({ ...currentForm, batchNo: batchNo });
           }
 
-          materialsList.forEach((item: any, idx: number) => {
+          materialsList.forEach((item, idx: number) => {
             const targetIdx = emptyIdx + idx;
             if (targetIdx < newRows.length) {
               newRows[targetIdx] = {
@@ -1318,7 +1385,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
             let emptyTestIdx = newTestRows.findIndex(t => !t.method && !t.result && !t.standard);
             if (emptyTestIdx === -1) emptyTestIdx = newTestRows.length;
 
-            testsList.forEach((testItem: any, idx: number) => {
+            testsList.forEach((testItem, idx: number) => {
               const targetTestIdx = emptyTestIdx + idx;
               if (targetTestIdx < newTestRows.length) {
                 newTestRows[targetTestIdx] = {
@@ -1340,10 +1407,11 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
 
           onShowToast('OCR Data successfully loaded!', 'success');
         } else {
-          onShowToast(response?.detail || response || 'Failed to extract data', 'error');
+          onShowToast(typeof response === 'string' ? response : (response?.detail || 'Failed to extract data'), 'error');
         }
-      } catch (err: any) {
-        onShowToast(`Error parsing handwritten data: ${err.message}`, 'error');
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        onShowToast(`Error parsing handwritten data: ${msg}`, 'error');
       } finally {
         setLoading(false);
       }
@@ -1426,11 +1494,9 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
   const loadPastFormulations = async () => {
     setLoading(true);
     const isLab = activeSubView === 'past_lab_formulations';
-    const fetchApi = isLab
-      ? LabPastFormulationsAPI.getPastLabFormulations 
-      : RMPastFormulationsAPI.getPastRmFormulations;
-
-    const [success, data] = await fetchApi(productName, pastCurrentPage - 1, 3, pastSearchTerm);
+    const [success, data] = isLab
+      ? await LabPastFormulationsAPI.getPastLabFormulations(productName, pastCurrentPage - 1, 3, pastSearchTerm, isStarredOnlyFilter)
+      : await RMPastFormulationsAPI.getPastRmFormulations(productName, pastCurrentPage - 1, 3, pastSearchTerm);
     setLoading(false);
 
     if (success && typeof data !== 'string') {
@@ -1440,14 +1506,22 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
   };
 
   useEffect(() => {
-    setSelectedPastBatches([]); // Reset selection only when activeSubView changes
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setSelectedPastBatches([]); // Reset selection only when activeSubView changes
+    });
+    return () => { cancelled = true; };
   }, [activeSubView]);
 
   useEffect(() => {
     if (activeSubView === 'past_lab_formulations' || activeSubView === 'past_rm_testing') {
-      loadPastFormulations();
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) void loadPastFormulations();
+      });
+      return () => { cancelled = true; };
     }
-  }, [activeSubView, pastCurrentPage, pastSearchTerm]);
+  }, [activeSubView, pastCurrentPage, pastSearchTerm, isStarredOnlyFilter]);
 
   // Load a historical batch straight into the left or right active spreadsheet panel
   const loadBatchIntoPane = async (batchNo: string, side: 'left' | 'right', forceIsLab?: boolean) => {
@@ -1579,11 +1653,6 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
   };
 
   const {
-    exportToExcel,
-    exportToPDF,
-    generateFormulationPrintPDF,
-    generateIngredientsOnlyPDF,
-    generateMultiFormulationsPrintPDF,
     printSelectedIngredientsOnly,
     printSelectedCompleteCards
   } = useExports({
@@ -1959,7 +2028,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
                   {selectedPastBatches.length === 1 && (
                     <select 
                       value={printSlot} 
-                      onChange={(e) => setPrintSlot(e.target.value as any)}
+                      onChange={(e) => setPrintSlot(e.target.value as 'top-left' | 'top-right' | 'middle-left' | 'middle-right' | 'bottom-left' | 'bottom-right')}
                       style={{ height: '32px', borderRadius: '4px', border: '1px solid #cbd5e1', padding: '0 8px', fontSize: '13px', marginLeft: '6px', cursor: 'pointer', backgroundColor: '#ffffff', color: '#1e293b', fontWeight: '500' }}
                     >
                       <option value="top-left">Slot: Left Side</option>
@@ -2043,13 +2112,13 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
                   const cardSolidity = (twNum > 0 ? ((tsqNum * 100) / twNum) : 0).toFixed(2);
 
                   // Parse diff payload for modified batch granular red highlighting
-                  let diff: any = null;
+                  let diff: CmsModifiedDiffPayload | null = null;
                   if (b.is_modified && b.modified_details) {
                     if (typeof b.modified_details === 'object') {
-                      diff = b.modified_details;
+                      diff = b.modified_details as CmsModifiedDiffPayload;
                     } else if (typeof b.modified_details === 'string') {
                       try {
-                        diff = JSON.parse(b.modified_details);
+                        diff = JSON.parse(b.modified_details) as CmsModifiedDiffPayload;
                       } catch {
                         diff = null;
                       }
@@ -2069,7 +2138,7 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
 
                   return (
                     <div 
-                      key={b.id || b.batch_no} 
+                      key={String(b.id ?? batchNo)} 
                       className="flet-report-card"
                       style={{
                         backgroundColor: b.is_modified ? '#fff1f2' : '#ffffff',
@@ -2249,20 +2318,21 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
                             </tr>
                           </thead>
                           <tbody>
-                            {(b.inventory || []).map((item: any, idx: number) => {
-                              const sr = item.sr_no || (Array.isArray(item) ? item[0] : (idx + 1).toString());
-                              const mr = item.mr_no || (Array.isArray(item) ? item[3] : '');
-                              const mat = item.raw_material || item.material || (Array.isArray(item) ? item[1] : '-');
-                              const qty = item.qty !== undefined ? item.qty : (Array.isArray(item) ? item[2] : '0');
+                            {(b.inventory || []).map((item: CmsRawMaterialRecord | (string | number | undefined)[], idx: number) => {
+                              const itemObj = Array.isArray(item) ? null : item;
+                              const sr = itemObj?.sr_no || (Array.isArray(item) ? item[0] : (idx + 1).toString());
+                              const mr = itemObj?.mr_no || (Array.isArray(item) ? item[3] : '');
+                              const mat = String(itemObj?.raw_material || itemObj?.material || (Array.isArray(item) ? item[1] : '-'));
+                              const qty = itemObj?.qty !== undefined ? String(itemObj.qty) : (Array.isArray(item) ? String(item[2] ?? '0') : '0');
                               const qVal = parseFloat(qty) || 0;
-                              const rawS = item.solid !== undefined && item.solid !== null ? item.solid.toString().trim().toLowerCase() : '';
+                              const rawS = itemObj?.solid !== undefined && itemObj?.solid !== null ? itemObj.solid.toString().trim().toLowerCase() : '';
                               const isNA = rawS === '' || rawS === 'n/a' || rawS === 'na' || rawS === '-' || rawS === 'nil';
                               const sPct = isNA ? 0 : (parseFloat(rawS) || 0);
                               const sQtyCalc = (qVal * (sPct / 100)).toFixed(2);
-                              const displaySolidLabel = rawS === '' ? '-' : (isNA ? (item.solid || '-') : `${sPct}%`);
+                              const displaySolidLabel = rawS === '' ? '-' : (isNA ? (String(itemObj?.solid || '-')) : `${sPct}%`);
 
                               // Match material diff
-                              const matDiff = diff?.materials_diff?.find((m: any) => {
+                              const matDiff = diff?.materials_diff?.find((m) => {
                                 if (m.index === idx) return true;
                                 const itemNorm = (mat || '').toLowerCase().replace(/[^a-z0-9]/g, '');
                                 const diffNorm = (m.raw_material || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -2366,15 +2436,16 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
                             </tr>
                           </thead>
                           <tbody>
-                            {(b.tests || []).filter((test: any) => {
-                              const res = test.result || (Array.isArray(test) ? test[2] : '');
-                              return res !== '';
-                            }).map((test: any, idx: number) => {
-                              const method = test.method || (Array.isArray(test) ? test[0] : '-');
-                              const standard = test.standard || (Array.isArray(test) ? test[1] : '-');
-                              const result = test.result || (Array.isArray(test) ? test[2] : '-');
+                            {(b.tests || []).filter((test: CmsTestRecord | (string | undefined)[]) => {
+                              const res = Array.isArray(test) ? test[2] : test.result;
+                              return (res || '') !== '';
+                            }).map((test: CmsTestRecord | (string | undefined)[], idx: number) => {
+                              const testObj = Array.isArray(test) ? null : test;
+                              const method = testObj?.method || (Array.isArray(test) ? test[0] : '-');
+                              const standard = testObj?.standard || (Array.isArray(test) ? test[1] : '-');
+                              const result = testObj?.result || (Array.isArray(test) ? test[2] : '-');
 
-                              const testDiff = diff?.tests_diff?.find((t: any) => {
+                              const testDiff = diff?.tests_diff?.find((t) => {
                                 if (t.index === idx) return true;
                                 const itemNorm = (method || '').toLowerCase().trim();
                                 const diffNorm = (t.method || '').toLowerCase().trim();
@@ -2422,9 +2493,9 @@ export const CmsMain: React.FC<CmsMainProps> = ({ activeSubView, onShowToast, on
                                 </tr>
                               );
                             })}
-                            {(b.tests || []).filter((test: any) => {
-                              const res = test.result || (Array.isArray(test) ? test[2] : '');
-                              return res !== '';
+                            {(b.tests || []).filter((test: CmsTestRecord | (string | undefined)[]) => {
+                              const res = Array.isArray(test) ? test[2] : test.result;
+                              return (res || '') !== '';
                             }).length === 0 && (
                               <tr>
                                 <td colSpan={3} style={{ textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>

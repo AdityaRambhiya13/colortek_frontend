@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Factory, Search, RefreshCw, FileText, Download, Scale, ArrowRight,
-  Plus, Trash2, ShieldAlert, CheckCircle2, ShoppingCart, Calendar, 
-  User, Check, Printer, Info, Lock, Eye, Trash, PlusCircle, Truck,
-  Save, History, QrCode, ChevronLeft, ChevronRight, Grid, Users, Package,
+  Factory, Search, RefreshCw,
+  Plus, Download, FileText,
+  Check, Printer, Info, Lock, Trash, PlusCircle,
+  Save, History, ChevronLeft, ChevronRight, Users, Package,
   Table, X
 } from 'lucide-react';
 import { 
@@ -26,408 +26,42 @@ import { useVirtual } from '../hooks/useVirtual';
 import * as XLSX from '../xlsxWrapper';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-
-// ============================================================================
-// HELPERS FOR PDF EXPORT & REMARKS PARSING
-// ============================================================================
-const parseIrRemarks = (remarksStr: string): { okVal: string; rejVal: string } => {
-  let okVal = '';
-  let rejVal = '';
-  if (!remarksStr) return { okVal, rejVal };
-  const okMatch = remarksStr.match(/Ok:\s*([^|]+)/);
-  if (okMatch) okVal = okMatch[1].trim();
-  const rejMatch = remarksStr.match(/Rej:\s*([^|]+)/);
-  if (rejMatch) rejVal = rejMatch[1].trim();
-  if (!okMatch && !rejMatch) okVal = remarksStr;
-  return { okVal, rejVal };
-};
-
-const parseProductString = (fullText: string): { main: string; sub: string } => {
-  if (!fullText) return { main: '', sub: '' };
-  const parts = fullText.split(" - ");
-  if (parts.length >= 2) {
-    return { main: parts[0].trim(), sub: parts.slice(1).join(" - ").trim() };
-  }
-  return { main: '', sub: fullText.trim() };
-};
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const exportIrToPdf = (productName: string, entries: any[]) => {
-  const doc = new jsPDF('l', 'mm', 'a4');
-  const todayStr = new Date().toLocaleDateString('en-GB');
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.setTextColor(15, 23, 42);
-  doc.text("INWARD REGISTER REPORT", 148, 15, { align: "center" });
-
-  doc.setFontSize(10);
-  doc.setFont("helvetica", "normal");
-  doc.text(`Product: ${productName.toUpperCase()}`, 15, 22);
-  doc.text(`Department: Production Department`, 15, 27);
-  doc.text(`Date: ${todayStr}`, 282, 22, { align: "right" });
-
-  const headers = [
-    "Sr.", "Letter No.", "Letter Date", "Transporter", 
-    "Supplier Code", "Invoice No.", "Material", "Lot/Batch", 
-    "Qty", "Unit", "Mfg Date", "Exp Date", "Ok", "Rejected", "Given By"
-  ];
-
-  const body = entries.map((e, idx) => {
-    const { okVal, rejVal } = parseIrRemarks(e.remarks || '');
-    return [
-      idx + 1,
-      e.inward_letter_no || '',
-      e.inward_letter_date || '',
-      e.transporter_name || '',
-      e.supplier_code || '',
-      e.invoice_no || '',
-      e.material || '',
-      e.lot_batch_no || '',
-      e.quantity || '',
-      e.unit || '',
-      e.mfg_date || '',
-      e.expiry_date || '',
-      e.ok || okVal || '',
-      e.rejected || rejVal || '',
-      e.report_given_by || ''
-    ];
-  });
-
-  autoTable(doc, {
-    head: [headers],
-    body: body,
-    startY: 32,
-    theme: 'grid',
-    styles: { fontSize: 7, cellPadding: 1.5, halign: 'center', valign: 'middle' },
-    headStyles: { halign: 'center',  fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: {
-      0: { cellWidth: 8 },
-      1: { cellWidth: 18 },
-      2: { cellWidth: 16 },
-      3: { cellWidth: 30 },
-      4: { cellWidth: 16 },
-      5: { cellWidth: 18 },
-      6: { cellWidth: 35 },
-      7: { cellWidth: 18 },
-      8: { cellWidth: 12 },
-      9: { cellWidth: 10 },
-      10: { cellWidth: 16 },
-      11: { cellWidth: 16 },
-      12: { cellWidth: 25 },
-      13: { cellWidth: 25 },
-      14: { cellWidth: 20 }
-    }
-  });
-
-  doc.save(`Inward_Register_${productName || 'Report'}_${todayStr.replace(/\//g, '-')}.pdf`);
-};
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const exportDrToPdf = (customerName: string, dispatchDate: string, rows: any[]) => {
-  const doc = new jsPDF('l', 'mm', 'a4');
-  const todayStr = new Date().toLocaleDateString('en-GB');
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.setTextColor(15, 23, 42);
-  doc.text("DISPATCH REGISTER REPORT", 148, 15, { align: "center" });
-
-  doc.setFontSize(10);
-  doc.setFont("helvetica", "normal");
-  doc.text(`Customer Name: ${customerName}`, 15, 22);
-  doc.text(`Dispatch Date: ${dispatchDate}`, 15, 27);
-  doc.text(`Date Printed: ${todayStr}`, 282, 22, { align: "right" });
-
-  const headers = [
-    "Sr.", "Date", "Customer Name", "Product Name", 
-    "Batch No.", "Packaging Details", "Total Qty"
-  ];
-
-  const body = rows
-    .filter(r => r.batch_no || r.product_name_field)
-    .map((r, idx) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const parts = r.packaging_details.map((p: any) => `${p.packets}x${p.size}${p.unit}`);
-      return [
-        idx + 1,
-        dispatchDate,
-        customerName,
-        r.product_name_field || '',
-        r.batch_no || '',
-        parts.join(', '),
-        r.total_qty || '0'
-      ];
-    });
-
-  autoTable(doc, {
-    head: [headers],
-    body: body,
-    startY: 32,
-    theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2, halign: 'center', valign: 'middle' },
-    headStyles: { halign: 'center',  fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: {
-      0: { cellWidth: 10 },
-      1: { cellWidth: 20 },
-      2: { cellWidth: 50 },
-      3: { cellWidth: 65 },
-      4: { cellWidth: 30 },
-      5: { cellWidth: 65 },
-      6: { cellWidth: 40 }
-    }
-  });
-
-  doc.save(`Dispatch_Report_${customerName.replace(/\s+/g, '_')}_${dispatchDate}.pdf`);
-};
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const exportMrqToPdf = (productName: string, entries: any[]) => {
-  const doc = new jsPDF('l', 'mm', 'a4');
-  const todayStr = new Date().toLocaleDateString('en-GB');
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.setTextColor(15, 23, 42);
-  doc.text("MATERIAL REQUISITION REPORT", 148, 15, { align: "center" });
-
-  doc.setFontSize(10);
-  doc.setFont("helvetica", "normal");
-  doc.text(`Product: ${productName.toUpperCase()}`, 15, 22);
-  doc.text(`Department: Production Department`, 15, 27);
-  doc.text(`Date Printed: ${todayStr}`, 282, 22, { align: "right" });
-
-  const headers = [
-    "Sr.", "Department", "Date", "Product / Material", "Qty", 
-    "Expected Date", "Remarks", "Purpose of Indent", "Indented By", "Verified By", "Approved By"
-  ];
-
-  const body = entries.map((e, idx) => [
-    idx + 1,
-    e.department || '',
-    e.date || '',
-    e.product_or_material || '',
-    e.quantity || '',
-    e.expected_date || '',
-    e.remarks || '',
-    e.purpose || '',
-    e.indented_by || '',
-    e.verified_by || '',
-    e.approved_by || ''
-  ]);
-
-  autoTable(doc, {
-    head: [headers],
-    body: body,
-    startY: 32,
-    theme: 'grid',
-    styles: { fontSize: 7.5, cellPadding: 1.5, halign: 'center', valign: 'middle' },
-    headStyles: { halign: 'center',  fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: {
-      0: { cellWidth: 8 },
-      1: { cellWidth: 25 },
-      2: { cellWidth: 18 },
-      3: { cellWidth: 40 },
-      4: { cellWidth: 14 },
-      5: { cellWidth: 20 },
-      6: { cellWidth: 35 },
-      7: { cellWidth: 35 },
-      8: { cellWidth: 25 },
-      9: { cellWidth: 25 },
-      10: { cellWidth: 25 }
-    }
-  });
-
-  doc.save(`Material_Requisition_${productName || 'Report'}_${todayStr.replace(/\//g, '-')}.pdf`);
-};
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const exportRjmToPdf = (productName: string, entries: any[]) => {
-  const doc = new jsPDF('l', 'mm', 'a4');
-  const todayStr = new Date().toLocaleDateString('en-GB');
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.setTextColor(15, 23, 42);
-  doc.text("REJECTED MATERIAL RECORD", 148, 15, { align: "center" });
-
-  doc.setFontSize(10);
-  doc.setFont("helvetica", "normal");
-  doc.text(`Product: ${productName.toUpperCase()}`, 15, 22);
-  doc.text(`Department: Production Department`, 15, 27);
-  doc.text(`Date Printed: ${todayStr}`, 282, 22, { align: "right" });
-
-  const headers = ["Sr.", "Customer Name", "Product Name", "Return Date", "Replacement Date", "Kgs", "Remarks"];
-
-  const body = entries.map((e, idx) => [
-    idx + 1,
-    e.customer_name || '',
-    e.product_name || '',
-    e.return_date || '',
-    e.replacement_date || '',
-    e.kgs || '',
-    e.remarks || ''
-  ]);
-
-  autoTable(doc, {
-    head: [headers],
-    body: body,
-    startY: 32,
-    theme: 'grid',
-    styles: { fontSize: 8.5, cellPadding: 2, halign: 'center', valign: 'middle' },
-    headStyles: { halign: 'center',  fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
-    columnStyles: {
-      0: { cellWidth: 10 },
-      1: { cellWidth: 50 },
-      2: { cellWidth: 60 },
-      3: { cellWidth: 30 },
-      4: { cellWidth: 30 },
-      5: { cellWidth: 25 },
-      6: { cellWidth: 65 }
-    }
-  });
-
-  doc.save(`Rejected_Material_${productName || 'Report'}_${todayStr.replace(/\//g, '-')}.pdf`);
-};
-
-const getStatusBadgeStyle = (statusVal: string): React.CSSProperties => {
-  if (statusVal === 'ok') {
-    return {
-      backgroundColor: '#d1fae5',
-      color: '#065f46',
-      border: '1px solid #10b981',
-      fontWeight: 'bold'
-    };
-  }
-  if (statusVal === 'not_ok') {
-    return {
-      backgroundColor: '#fee2e2',
-      color: '#991b1b',
-      border: '1px solid #ef4444',
-      fontWeight: 'bold'
-    };
-  }
-  return {
-    backgroundColor: '#fef3c7',
-    color: '#92400e',
-    border: '1px solid #f59e0b',
-    fontWeight: 'bold'
-  };
-};
-
-const getStatusText = (statusVal: string): string => {
-  if (statusVal === 'ok') return '✓ OK';
-  if (statusVal === 'not_ok') return '✗ NOT OK';
-  return '⏳ PENDING';
-};
-
-// Sticky table header styles for double-row headers
-const headerRow1Style: React.CSSProperties = {
-  position: 'sticky',
-  top: '0px',
-  zIndex: 12,
-  backgroundColor: '#0f172a',
-  color: '#ffffff',
-  border: '1px solid #475569',
-  textAlign: 'center',
-  verticalAlign: 'middle',
-  fontWeight: 'bold',
-  fontSize: '13px',
-  padding: '10px'
-};
-
-const headerRow2Style: React.CSSProperties = {
-  position: 'sticky',
-  top: '38px',
-  zIndex: 12,
-  backgroundColor: '#0f172a',
-  color: '#ffffff',
-  border: '1px solid #475569',
-  textAlign: 'center',
-  verticalAlign: 'middle',
-  fontWeight: 'bold',
-  fontSize: '13px',
-  padding: '10px'
-};
-
-// ============================================================================
-// FINISHED GOODS CATEGORY & SORTING CONFIGURATION (fg.py matching)
-// ============================================================================
-const CATEGORY_ORDER = [
-  "ISOTRAP", "ISO LACQ", "AQUATRAP", "THERMOTEK", "THERMOSET", 
-  "META COAT", "ECO COAT", "LICO COAT", "UV", "THINNERS", "ACRO", "P.U", "OTHERS"
-];
-
-const PRODUCT_TO_CATEGORY_MAP: Record<string, string> = {
-  "clear gloss": "ISOTRAP", "clear matt": "ISOTRAP", "white gloss": "ISOTRAP",
-  "white matt": "ISOTRAP", "white gloss nx": "ISOTRAP", "black gloss": "ISOTRAP",
-  "black matt": "ISOTRAP", "hardner c": "ISOTRAP", "adhesion agent": "ISOTRAP",
-  "dyes": "ISOTRAP", "dye 20 kg packing": "ISOTRAP", "spl-2 black paste": "ISOTRAP",
-  "09/65 black paste": "ISOTRAP", "862 white paste": "ISOTRAP", "09/70 white paste": "ISOTRAP",
-  "08 white paste" : "ISOTRAP", "brc paste": "ISOTRAP", "paste/powder/additive" : "ISOTRAP",
-  "super fine silver": "ISOTRAP", "rtu dark blue f.matt": "ISOTRAP", "matt paste": "ISOTRAP",
-  "sparkle silver lacquer": "ISOTRAP", "rtu dark blue matt" : "ISOTRAP", "09/85 black paste": "ISOTRAP",
-  "dye flourocent yellow": "ISOTRAP", "cry sss clear gloss": "ISOTRAP", "04/211 red paste": "ISOTRAP",
-  "sb 406 green paste": "ISOTRAP", "08 glitter rainbow 417 pink": "ISOTRAP", "silver paste 12" : "ISOTRAP",
-  "hydro di n": "AQUATRAP", "t.pig": "AQUATRAP", "t.pig xtr": "AQUATRAP",
-  "opig paste": "AQUATRAP", "opig flourocent pink paste": "AQUATRAP", "silkan w 350 gla" : "AQUATRAP",
-  "h.q. medium a/d" : "UV", "pp premier b": "UV", "pp premier lc": "UV", 
-  "diluent fast": "THINNERS", "diluent slow": "THINNERS", "diluent medium": "THINNERS",
-};
-
-const CUSTOM_PRODUCT_ORDER = [
-  "Clear Gloss", "Clear Matt", "White Gloss", "White Matt", "White Gloss NX", "Black Gloss", "Black Matt", "Isofix UV Pro Black Gloss", "Isofiix UV Pro Black Matt", "Eco Coat Gloss / Isonil 401 Clear Gloss", "lico coat clear gloss", "thermotek 400 clear gloss", "thermotek 401 clear matt", "thermotek 402 white gloss", "thermotek 404 black gloss", "thermotek 405 black matt", "meta coat 101 clear matt", "meta coat 100 clear gloss", "meta coat 103 white matt", "meta coat 102 white gloss", "meta coat 104 black gloss", "meta coat 105 black matt", "aquatrap XL3", "Aquatrap Xl 4 Base", "Aquatrap Xl 4 Top", "AQUATRAP XL3 UV PRO", "AQUATEK", "Aquatrap Xl 7","Aquanic G-50 Hs", "AQUANIC-MATTE-9", "HYDRO DI N", "T.PIG", "T.PIG XTR", "DYE FLOUROCENT", "ECO COAT 101 WHITE GLOSS", "DYES", "DYE 20 KG PACKING", "UVAC BASE FLLP", "UVAC BASE ABS JP 100/700", "UVAC BASE", "UVAC BASE GLA 375", "UVAC BASE NEW", "UVAC BASE LC", "UVAC TOP LS 40", "UVAC TOP", "UVAC TOP LC", "UVAC TOP GLA", "UVAC TOP RC-10", "UVAC TOP ECO", "UV CLEAR COAT SP-10", "UV HARD COAT XL 2", "UV CLEAR COAT 3333", "UV PRIME", "UV PRIME PP LC", "UV PRIME 1060 PP", "UV PRIME 1200 PP", "UV MATT PASTE 55", "UV MATT PASTE IN2200", "UV MATT PASTE 1071", "UV MATE 200", "FLOUROCENT YELLOW PASTE", "UV WHITE PASTE HD-70", "UV WHITE 70 HV", "UV HIGH DEPOSITE INK", "UV DYE PACKING", "UV DYE XTR SOLUTION", "MATT PASTE", "RTU DARK BLUE MATT", "ISOTRAP RTU BROWN MATT", "Isotrap Rtu Legent Brown (2)", "THERMOTEK RTU BLUE F.MATT", "ISOTRAP RTU GOLDEN YELLOW GLOSS", "ISOTRAP RTU AL DAWALI BLUE", "ISOTRAP RTU 170 RED", "ISOTRAP RTU TEAM RED", "ISOTRAP RTU L.YELLOW GLOSS", "DILUENT SLOW", "DILUENT FAST", "DILUENT MEDIUM", "HARDNER C", "ADHESION AGENT", "ISOTRAP SUPER FINE SILVER", "H.Q.SILVER 56 GLA", "SILKAN W 350 GLA", "PASTE/POWDER/ADDITIVE", "OPIG PASTE", "BRC PASTE", "TMK BLACK PASTE", "TMK WHITE PASTE", "09/70 WHITE PASTE", "862 WHITE PASTE", "08 WHITE PASTE", "UV WHITE PASTE", "SPL-2 BLACK PASTE", "09/65 BLACK PASTE", "Opig Ultra Black 20", "ACRO WHITE GLOSS", "ACRO GLOSS", "ACRO WHITE GLOSS HS", "ACRO BLACK GLOSS HS", "ACRO OPO GOLD WHITE(PEARL)"
-];
-
-const CUSTOM_SORT_MAP = new Map<string, { index: number; displayName: string }>(
-  CUSTOM_PRODUCT_ORDER.map((name, i) => [name.trim().toLowerCase(), { index: i, displayName: name }])
-);
-
-const getCategoryForProduct = (productName: string): string => {
-  const pLower = productName.trim().toLowerCase();
-  if (PRODUCT_TO_CATEGORY_MAP[pLower]) return PRODUCT_TO_CATEGORY_MAP[pLower];
-  if (pLower.startsWith("isotr") || pLower.includes("isotrap")) return "ISOTRAP";
-  if (pLower.includes("additive")) return "ISOTRAP";
-  if (pLower.startsWith("dye ")) return "ISOTRAP";
-  if (pLower.includes("pearl")) return "ISOTRAP";
-  if (pLower.startsWith("isolacq") || pLower.includes("isolaq")) return "ISO LACQ";
-  if (pLower.startsWith("thinner") || pLower.endsWith("thinner")) return "THINNERS";
-  if (pLower.includes("opig")) return "AQUATRAP";
-  if (pLower.startsWith("aqua") || pLower.includes("aquatrap")) return "AQUATRAP";
-  if (pLower.startsWith("thermotek") || pLower.includes("tmk")) return "THERMOTEK";
-  if (pLower.startsWith("thermoset")) return "THERMOSET";
-  if (pLower.startsWith("meta")) return "META COAT";
-  if (pLower.startsWith("eco")) return "ECO COAT";
-  if (pLower.startsWith("lico") || pLower.includes(" lico")) return "LICO COAT";
-  if (pLower.startsWith("uv") || pLower.includes(" uv ")) return "UV";
-  if (pLower.startsWith("acro")) return "ACRO";
-  if (pLower.startsWith("p.u") || pLower.includes(" p.u") || pLower.includes(" pu ") || pLower.startsWith("pu ")) return "P.U";
-  return "OTHERS";
-};
-
-const getSortKeys = (mainProdFromDb: string): [number, string, string] => {
-  const cleanName = mainProdFromDb.trim().toLowerCase().replace(/\s+/g, ' ');
-  if (cleanName === "dyes") {
-    return [35.0, "", mainProdFromDb];
-  }
-  if (cleanName.startsWith("dye")) {
-    return [35.1, cleanName, mainProdFromDb];
-  }
-  if (cleanName.includes("uv dye")) {
-    return [64, cleanName, mainProdFromDb];
-  }
-  const match = CUSTOM_SORT_MAP.get(cleanName);
-  if (match) {
-    return [match.index, "", match.displayName];
-  }
-  return [99999, cleanName, mainProdFromDb];
-};
-
-const getBatchNumber = (batchVal: string): number => {
-  if (!batchVal) return 0;
-  const match = batchVal.match(/\d+/);
-  return match ? parseInt(match[0], 10) : 0;
-};
+import {
+  parseIrRemarks,
+  parseProductString,
+  exportIrToPdf,
+  exportDrToPdf,
+  exportMrqToPdf,
+  exportRjmToPdf,
+  headerRow1Style,
+  headerRow2Style,
+  CATEGORY_ORDER,
+  getCategoryForProduct,
+  getSortKeys,
+  getBatchNumber,
+} from '../utils/productionExports';
+import { useConfirmModal } from '../components/ConfirmModal';
+import { MrqView } from '../components/production/MrqView';
+import { RjmView } from '../components/production/RjmView';
+import { DispatchRegisterView } from '../components/production/DispatchRegisterView';
+import { DailyProductionView } from '../components/production/DailyProductionView';
+import { LiveProductionView } from '../components/production/LiveProductionView';
+import type {
+  BpbsRecipeRow,
+  DailyProductionHistoryLog,
+  DailyProductionRow,
+  DispatchBatchOption,
+  DispatchHistoryLog,
+  DispatchRegisterRow,
+  FgStorageRow,
+  InwardRegisterRow,
+  LiveProductionRow,
+  MasterProductOption,
+  MrqRow,
+  ProductionPackageEntry,
+  RjmRow,
+  RmsStorageRow,
+} from '../components/production/types';
 
 interface ProductionMainProps {
   activeSubView: string;
@@ -435,8 +69,8 @@ interface ProductionMainProps {
 }
 
 export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, onShowToast }) => {
+  const { askConfirm, confirmModalElement } = useConfirmModal();
   const productName = sessionStorage.getItem('product_name') || '';
-  const username = sessionStorage.getItem('username') || '';
 
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'entry' | 'history'>('entry');
@@ -448,7 +82,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   // ==========================================================================
   // LIVE PRODUCTION STATES & VARIABLES
   // ==========================================================================
-  const [liveProdRows, setLiveProdRows] = useState<any[]>(() => {
+  const [liveProdRows, setLiveProdRows] = useState<LiveProductionRow[]>(() => {
     return Array.from({ length: 20 }, (_, i) => ({
       customer_name: '',
       product_name: '',
@@ -456,7 +90,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       balance_qty: 0,
       qty_unit: 'kgs',
       charged_by: '',
-      packaging_entries: [] as any[],
+      packaging_entries: [] as ProductionPackageEntry[],
       total_qty: 0,
       production_status: 'waiting',
       qc_status: 'waiting',
@@ -468,7 +102,12 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     }));
   });
 
-  const [masterProductList, setMasterProductList] = useState<any[]>([]);
+  const [masterProductList, setMasterProductList] = useState<MasterProductOption[]>([]);
+  const liveProdRowsRef = useRef<LiveProductionRow[]>(liveProdRows);
+  useEffect(() => {
+    liveProdRowsRef.current = liveProdRows;
+  }, [liveProdRows]);
+  const numBal = (val: unknown): number => parseFloat(String(val ?? 0)) || 0;
   const [lpAutosaveStatus, setLpAutosaveStatus] = useState('Autosave active');
   const [lpAutosaveColor, setLpAutosaveColor] = useState('#10b981'); // default green
   const [lpMonitorRefreshTime, setLpMonitorRefreshTime] = useState('');
@@ -502,16 +141,16 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   // Totals calculations for Live Production
   const lpTotalKgs = liveProdRows
     .filter(r => !r.is_hidden && r.qty_unit === 'kgs')
-    .reduce((sum, r) => sum + (parseFloat(r.balance_qty) || 0), 0);
+    .reduce((sum, r) => sum + (parseFloat(String(r.balance_qty)) || 0), 0);
   const lpTotalLtrs = liveProdRows
     .filter(r => !r.is_hidden && r.qty_unit === 'ltr')
-    .reduce((sum, r) => sum + (parseFloat(r.balance_qty) || 0), 0);
+    .reduce((sum, r) => sum + (parseFloat(String(r.balance_qty)) || 0), 0);
   const lpGrandTotal = lpTotalKgs + lpTotalLtrs;
 
   const loadMasterProducts = async () => {
     const [success, data] = await ProductMasterAPI.getProductsList();
     if (success && data && typeof data !== 'string') {
-      setMasterProductList((data as any).products || []);
+      setMasterProductList((data as { products?: MasterProductOption[] }).products || []);
     }
   };
 
@@ -520,25 +159,25 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     const [success, data] = await LiveProductionAPI.loadState(productName);
     setLoading(false);
     if (success && data && typeof data !== 'string') {
-      const rows = (data as any).rows || [];
+      const rows = (data as { rows?: Array<Record<string, unknown>> }).rows || [];
       const count = Math.max(20, rows.length);
-      const populated = Array.from({ length: count }, (_, i) => {
+      const populated: LiveProductionRow[] = Array.from({ length: count }, (_, i) => {
         const r = rows[i];
         if (r) {
           return {
-            customer_name: r.customer_name || '',
-            product_name: r.product_name || '',
-            batch_no: r.batch_no || '',
-            balance_qty: parseFloat(r.balance_qty) || 0,
-            qty_unit: r.qty_unit || 'kgs',
-            charged_by: r.charged_by || '',
-            packaging_entries: r.packaging_entries || [],
-            total_qty: parseFloat(r.total_qty) || 0,
-            production_status: r.production_status || 'waiting',
-            qc_status: r.qc_status || 'waiting',
-            filteration_status: r.filteration_status || 'waiting',
-            fg_status: r.fg_status || 'waiting',
-            is_hidden: r.is_hidden || false,
+            customer_name: String(r.customer_name || ''),
+            product_name: String(r.product_name || ''),
+            batch_no: String(r.batch_no || ''),
+            balance_qty: parseFloat(String(r.balance_qty)) || 0,
+            qty_unit: String(r.qty_unit || 'kgs'),
+            charged_by: String(r.charged_by || ''),
+            packaging_entries: (Array.isArray(r.packaging_entries) ? r.packaging_entries : []) as ProductionPackageEntry[],
+            total_qty: parseFloat(String(r.total_qty)) || 0,
+            production_status: String(r.production_status || 'waiting'),
+            qc_status: String(r.qc_status || 'waiting'),
+            filteration_status: String(r.filteration_status || 'waiting'),
+            fg_status: String(r.fg_status || 'waiting'),
+            is_hidden: Boolean(r.is_hidden),
             row_index: i,
             is_changed: false
           };
@@ -550,7 +189,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
             balance_qty: 0,
             qty_unit: 'kgs',
             charged_by: '',
-            packaging_entries: [] as any[],
+            packaging_entries: [] as ProductionPackageEntry[],
             total_qty: 0,
             production_status: 'waiting',
             qc_status: 'waiting',
@@ -572,7 +211,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
         balance_qty: 0,
         qty_unit: 'kgs',
         charged_by: '',
-        packaging_entries: [] as any[],
+        packaging_entries: [] as ProductionPackageEntry[],
         total_qty: 0,
         production_status: 'waiting',
         qc_status: 'waiting',
@@ -587,8 +226,14 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
   useEffect(() => {
     if (activeSubView === 'live_production' || activeSubView === 'live_prod_view') {
-      loadMasterProducts();
-      loadLiveProductionData();
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) {
+          void loadMasterProducts();
+          void loadLiveProductionData();
+        }
+      });
+      return () => { cancelled = true; };
     }
   }, [activeSubView]);
 
@@ -622,13 +267,14 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   useEffect(() => {
     if (activeSubView !== 'live_production') return;
     const interval = setInterval(() => {
-      const hasChanges = liveProdRows.some(r => r.is_changed);
+      const currentRows = liveProdRowsRef.current;
+      const hasChanges = currentRows.some(r => r.is_changed);
       if (hasChanges) {
-        saveLiveProductionState(false);
+        saveLiveProductionState(false, currentRows);
       }
     }, 30000);
     return () => clearInterval(interval);
-  }, [liveProdRows, activeSubView]);
+  }, [activeSubView]); // liveProdRows intentionally excluded — interval reads latest via ref
 
   const normalizeName = (name: string): string => {
     if (!name) return '';
@@ -720,8 +366,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   };
 
   const confirmAddProduct = async () => {
-    let mainP = '';
-    let subP = '';
+    let mainP: string;
+    let subP: string;
     let subList: string[] = [];
 
     if (addProductDlgChoice === 'sub') {
@@ -783,7 +429,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       const updated = [...prev];
       const r = { ...updated[rowIdx] };
       if (field === 'balance_qty') {
-        r.balance_qty = parseFloat(val) || 0;
+        r.balance_qty = val; // keep raw string; parse only on save/display
       } else if (field === 'qty_unit') {
         r.qty_unit = val.toLowerCase();
       } else {
@@ -799,14 +445,15 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     const row = liveProdRows[rowIdx];
     let allowed = false;
 
+    const bal = numBal(row.balance_qty);
     if (stage === 'production') {
-      allowed = !!(row.customer_name && row.product_name && row.batch_no && row.balance_qty > 0);
+      allowed = !!(row.customer_name && row.product_name && row.batch_no && bal > 0);
     } else if (stage === 'qc') {
-      allowed = !!(row.customer_name && row.product_name && row.batch_no && row.balance_qty > 0 && row.production_status === 'ok');
+      allowed = !!(row.customer_name && row.product_name && row.batch_no && bal > 0 && row.production_status === 'ok');
     } else if (stage === 'filteration') {
-      allowed = !!(row.customer_name && row.product_name && row.batch_no && row.balance_qty > 0 && row.production_status === 'ok' && row.qc_status === 'ok');
+      allowed = !!(row.customer_name && row.product_name && row.batch_no && bal > 0 && row.production_status === 'ok' && row.qc_status === 'ok');
     } else if (stage === 'fg') {
-      allowed = !!(row.customer_name && row.product_name && row.batch_no && row.balance_qty > 0 && row.production_status === 'ok' && row.qc_status === 'ok' && row.filteration_status === 'ok');
+      allowed = !!(row.customer_name && row.product_name && row.batch_no && bal > 0 && row.production_status === 'ok' && row.qc_status === 'ok' && row.filteration_status === 'ok');
     }
 
     if (!allowed) {
@@ -880,11 +527,12 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     const row = liveProdRows[rowIdx];
 
     setLpDestLoading(true);
-    const finalQty = row.total_qty > 0 ? row.total_qty : row.balance_qty;
+    const balQty = numBal(row.balance_qty);
+    const finalQty = row.total_qty > 0 ? row.total_qty : balQty;
     const todayStr = new Date().toLocaleDateString('en-GB').replace(/\//g, '-');
 
-    let targetSuccess = false;
-    let targetMsg = '';
+    let targetSuccess: boolean;
+    let targetMsg: string;
 
     if (destinationType === 'rm') {
       const [success, res] = await RMStockAPI.consolidateFromLive(
@@ -892,7 +540,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
         row.product_name,
         row.batch_no,
         row.customer_name,
-        row.balance_qty,
+        balQty,
         row.total_qty
       );
       targetSuccess = success;
@@ -903,7 +551,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
         row.product_name,
         row.batch_no,
         row.customer_name,
-        row.balance_qty,
+        balQty,
         row.total_qty
       );
       targetSuccess = success;
@@ -925,23 +573,27 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     setLpDestLoading(false);
 
     if (targetSuccess && dpSuccess) {
+      let updatedRows: LiveProductionRow[] = [];
       setLiveProdRows(prev => {
         const updated = [...prev];
         updated[rowIdx] = { ...updated[rowIdx], is_hidden: true, is_changed: true };
+        updatedRows = updated;
         return updated;
       });
       setShowLpDestModal(false);
       onShowToast(`Batch consolidated successfully to ${destinationType === 'rm' ? 'RM Stock' : 'Finish Good'} and Daily Production!`, 'success');
-      setTimeout(() => saveLiveProductionState(false), 200);
+      setTimeout(() => saveLiveProductionState(false, updatedRows.length > 0 ? updatedRows : liveProdRowsRef.current), 200);
     } else if (targetSuccess && !dpSuccess) {
+      let updatedRows: LiveProductionRow[] = [];
       setLiveProdRows(prev => {
         const updated = [...prev];
         updated[rowIdx] = { ...updated[rowIdx], is_hidden: true, is_changed: true };
+        updatedRows = updated;
         return updated;
       });
       setShowLpDestModal(false);
       onShowToast(`WARNING: Moved to ${destinationType === 'rm' ? 'RM Stock' : 'Finish Good'}, but DP consolidation failed: ${dpMsg}`, 'warning');
-      setTimeout(() => saveLiveProductionState(false), 200);
+      setTimeout(() => saveLiveProductionState(false, updatedRows.length > 0 ? updatedRows : liveProdRowsRef.current), 200);
     } else {
       onShowToast(`Failed to consolidate: ${targetMsg}`, 'error');
     }
@@ -949,7 +601,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
   const handleOpenLpPkg = (rowIdx: number) => {
     const row = liveProdRows[rowIdx];
-    if (!row.customer_name || !row.product_name || !row.batch_no || !(row.balance_qty > 0)) {
+    if (!row.customer_name || !row.product_name || !row.batch_no || !(numBal(row.balance_qty) > 0)) {
       onShowToast('Please complete Customer, Product Name, Batch, and Qty first.', 'warning');
       return;
     }
@@ -973,9 +625,10 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const currentTotal = row.packaging_entries.reduce((sum: number, p: any) => sum + (parseFloat(p.size) * (parseInt(p.packets) || 0)), 0);
     const addedQty = sizeVal * packVal;
+    const availBal = numBal(row.balance_qty);
 
-    if (currentTotal + addedQty > row.balance_qty) {
-      onShowToast(`Limit Exceeded! Available balance is ${(row.balance_qty - currentTotal).toFixed(2)} ${row.qty_unit}.`, 'error');
+    if (currentTotal + addedQty > availBal) {
+      onShowToast(`Limit Exceeded! Available balance is ${(availBal - currentTotal).toFixed(2)} ${row.qty_unit}.`, 'error');
       return;
     }
 
@@ -1040,7 +693,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
         balance_qty: 0,
         qty_unit: 'kgs',
         charged_by: '',
-        packaging_entries: [] as any[],
+        packaging_entries: [] as ProductionPackageEntry[],
         total_qty: 0,
         production_status: 'waiting',
         qc_status: 'waiting',
@@ -1055,13 +708,23 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
   const deleteLpRow = () => {
     if (liveProdRows.length > 1) {
-      setLiveProdRows(prev => prev.slice(0, -1));
-      setTimeout(() => saveLiveProductionState(false), 200);
+      let updatedRows: LiveProductionRow[] = [];
+      setLiveProdRows(prev => {
+        updatedRows = prev.slice(0, -1);
+        return updatedRows;
+      });
+      setTimeout(() => saveLiveProductionState(false, updatedRows.length > 0 ? updatedRows : liveProdRowsRef.current), 200);
     }
   };
 
-  const clearLpAll = () => {
-    if (window.confirm("WARNING: This will clear all current entries from the screen. Are you sure you want to proceed?")) {
+  const clearLpAll = async () => {
+    const confirmed = await askConfirm({
+      title: 'Clear All Entries',
+      message: 'WARNING: This will clear all current entries from the screen. Are you sure you want to proceed?',
+      confirmText: 'Clear Screen',
+      variant: 'danger',
+    });
+    if (confirmed) {
       setLiveProdRows(Array.from({ length: 20 }, (_, i) => ({
         customer_name: '',
         product_name: '',
@@ -1069,7 +732,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
         balance_qty: 0,
         qty_unit: 'kgs',
         charged_by: '',
-        packaging_entries: [] as any[],
+        packaging_entries: [] as ProductionPackageEntry[],
         total_qty: 0,
         production_status: 'waiting',
         qc_status: 'waiting',
@@ -1191,24 +854,22 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
 
   useEffect(() => {
-    // Reset tabs on view change
-    setActiveTab('entry');
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      // Reset tabs on view change
+      if (activeSubView === 'dispatch_history' || activeSubView === 'daily_production_history') {
+        setActiveTab('history');
+      } else {
+        setActiveTab('entry');
+      }
+    });
+    const timers = debounceTimers.current;
     // Clear debounce timers
     return () => {
-      Object.values(debounceTimers.current).forEach(clearTimeout);
+      cancelled = true;
+      Object.values(timers).forEach(clearTimeout);
     };
-  }, [activeSubView]);
-
-  // Preload batch from sessionStorage if routed from Production Formulations
-  useEffect(() => {
-    if (activeSubView === 'formulation_sheet') {
-      const preloadedBatch = sessionStorage.getItem('bpbs_preloaded_batch');
-      if (preloadedBatch) {
-        sessionStorage.removeItem('bpbs_preloaded_batch');
-        setBpbsHeader(prev => ({ ...prev, batch_no: preloadedBatch }));
-        handleBPBSLoad(preloadedBatch);
-      }
-    }
   }, [activeSubView]);
 
   // General keyboard cell focus helper
@@ -1284,7 +945,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     batch_completed_on: ''
   });
 
-  const [bpbsRecipe, setBpbsRecipe] = useState<any[]>(() => {
+  const [bpbsRecipe, setBpbsRecipe] = useState<BpbsRecipeRow[]>(() => {
     return Array.from({ length: 30 }, (_, i) => ({
       sr_no: String(i + 1),
       item: '',
@@ -1477,7 +1138,6 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       const inventory = l.inventory || [];
       const form = l.form || {};
       
-      const totalGrams = parseFloat(l.grams) || 100.0;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const totalBaseQty = inventory.reduce((sum: number, item: any) => sum + (parseFloat(item.qty) || 0), 0);
       const targetMultiplier = parseFloat(bpbsHeader.batch_size) || 1000;
@@ -1640,22 +1300,22 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     customer_name: ''
   });
 
-  const [drRows, setDrRows] = useState<any[]>(() => {
-    return Array.from({ length: 20 }, (_, i) => ({
+  const [drRows, setDrRows] = useState<DispatchRegisterRow[]>(() => {
+    return Array.from({ length: 20 }, () => ({
       id: null,
       product_name_field: '',
       batch_no: '',
-      packaging_details: [] as any[],
+      packaging_details: [] as ProductionPackageEntry[],
       total_qty: 0,
       selected_fg_id: null,
-      available_batches: [] as any[],
+      available_batches: [] as DispatchBatchOption[],
       batch_balances: {} as Record<string, number>
     }));
   });
 
   // Autocomplete state
   const [productSearch, setProductSearch] = useState({ activeIndex: -1, query: '', list: [] as string[] });
-  const [batchSearch, setBatchSearch] = useState({ activeIndex: -1, query: '', list: [] as any[] });
+  const [batchSearch, setBatchSearch] = useState({ activeIndex: -1, query: '', list: [] as DispatchBatchOption[] });
   const [showProductModal, setShowProductModal] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
 
@@ -1674,8 +1334,12 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   };
 
   useEffect(() => {
-    if (activeSubView === 'dispatch_register') {
-      loadDrProducts();
+    if (activeSubView === 'dispatch_register' || activeSubView === 'dispatch_history') {
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) void loadDrProducts();
+      });
+      return () => { cancelled = true; };
     }
   }, [activeSubView]);
 
@@ -1936,14 +1600,14 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       dispatch_date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-'),
       customer_name: ''
     });
-    setDrRows(Array.from({ length: 20 }, (_, i) => ({
+    setDrRows(Array.from({ length: 20 }, () => ({
       id: null,
       product_name_field: '',
       batch_no: '',
-      packaging_details: [] as any[],
+      packaging_details: [] as ProductionPackageEntry[],
       total_qty: 0,
       selected_fg_id: null,
-      available_batches: [] as any[],
+      available_batches: [] as DispatchBatchOption[],
       batch_balances: {} as Record<string, number>
     })));
     onShowToast('Dispatch form cleared.', 'info');
@@ -1956,7 +1620,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     customer: '',
     batch: ''
   });
-  const [drHistoryLogs, setDrHistoryLogs] = useState<any[]>([]);
+  const [drHistoryLogs, setDrHistoryLogs] = useState<DispatchHistoryLog[]>([]);
 
   // Virtualization for Dispatch Register History Logs
   const {
@@ -1964,8 +1628,6 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     onScroll: onDrHistoryScroll,
     startIndex: drHistoryStartIdx,
     endIndex: drHistoryEndIdx,
-    translateY: drHistoryTranslateY,
-    totalHeight: drHistoryTotalHeight,
   } = useVirtual({
     totalItems: drHistoryLogs.length,
     itemHeight: 40,
@@ -1983,7 +1645,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     setLoading(false);
 
     if (success && data && typeof data !== 'string') {
-      setDrHistoryLogs((data as any).entries || []);
+      setDrHistoryLogs((data as { entries?: DispatchHistoryLog[] }).entries || []);
       onShowToast('History loaded successfully.', 'success');
     } else {
       onShowToast('No history records found for filters.', 'info');
@@ -1993,7 +1655,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   // ==========================================================================
   // 3. INWARD REGISTER (ir.py) & SEARCH
   // ==========================================================================
-  const [irRows, setIrRows] = useState<any[]>(() => {
+  const [irRows, setIrRows] = useState<InwardRegisterRow[]>(() => {
     return Array.from({ length: 50 }, (_, i) => ({
       general_no: String(i + 1),
       inward_letter_no: '',
@@ -2014,7 +1676,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   });
 
   const [irSearchQuery, setIrSearchQuery] = useState('');
-  const [irSearchResults, setIrSearchResults] = useState<any[]>([]);
+  const [irSearchResults, setIrSearchResults] = useState<InwardRegisterRow[]>([]);
 
   const updateIrRow = (idx: number, field: string, val: string) => {
     setIrRows(prev => {
@@ -2144,8 +1806,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   // 4. DAILY PRODUCTION (dp.py) & HISTORY
   // ==========================================================================
   const [dpDate, setDpDate] = useState(new Date().toISOString().split('T')[0]);
-  const [dpRows, setDpRows] = useState<any[]>(() => {
-    return Array.from({ length: 20 }, (_, i) => ({
+  const [dpRows, setDpRows] = useState<DailyProductionRow[]>(() => {
+    return Array.from({ length: 20 }, () => ({
       id: null,
       customer_name: '',
       product_name_field: '',
@@ -2169,7 +1831,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       product: ''
     };
   });
-  const [dpHistoryLogs, setDpHistoryLogs] = useState<any[]>([]);
+  const [dpHistoryLogs, setDpHistoryLogs] = useState<DailyProductionHistoryLog[]>([]);
 
   // Virtualization for Daily Production History Logs
   const {
@@ -2177,8 +1839,6 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     onScroll: onDpHistoryScroll,
     startIndex: dpHistoryStartIdx,
     endIndex: dpHistoryEndIdx,
-    translateY: dpHistoryTranslateY,
-    totalHeight: dpHistoryTotalHeight,
   } = useVirtual({
     totalItems: dpHistoryLogs.length,
     itemHeight: 40,
@@ -2216,7 +1876,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       });
       setDpRows(populated);
     } else {
-      setDpRows(Array.from({ length: 20 }, (_, i) => ({
+      setDpRows(Array.from({ length: 20 }, () => ({
         id: null,
         customer_name: '',
         product_name_field: '',
@@ -2229,8 +1889,12 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   };
 
   useEffect(() => {
-    if (activeSubView === 'daily_production') {
-      loadDpDayEntries();
+    if (activeSubView === 'daily_production' || activeSubView === 'daily_production_history') {
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) void loadDpDayEntries();
+      });
+      return () => { cancelled = true; };
     }
   }, [dpDate, activeSubView]);
 
@@ -2347,7 +2011,6 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       return;
     }
 
-    const dateDesc = `${dpHistoryFilters.start_date || 'Start'} to ${dpHistoryFilters.end_date || 'Now'}`;
     const wb = XLSX.utils.book_new();
     const headers = ["Date", "Customer Name", "Product Name", "Batch No.", "Quantity", "Unit", "Charged By"];
     
@@ -2441,7 +2104,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   // ==========================================================================
   const [fgPage, setFgPage] = useState(1);
   const [fgTotalPages, setFgTotalPages] = useState(1);
-  const [fgTotalItems, setFgTotalItems] = useState(0);
+  const [, setFgTotalItems] = useState(0);
   const [fgGrandTotals, setFgGrandTotals] = useState({
     qty: 0,
     prod: 0,
@@ -2451,11 +2114,15 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   });
   const [fgPageInput, setFgPageInput] = useState('1');
   const [fgSearchFilter, setFgSearchFilter] = useState('');
-  const [fgList, setFgList] = useState<any[]>([]);
+  const [fgList, setFgList] = useState<FgStorageRow[]>([]);
 
 
   useEffect(() => {
-    setFgPageInput(String(fgPage));
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setFgPageInput(String(fgPage));
+    });
+    return () => { cancelled = true; };
   }, [fgPage]);
 
   // Sub-allotment and clear confirm modal states
@@ -2476,12 +2143,16 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   const [rmsTotalPages, setRmsTotalPages] = useState(1);
   const [rmsPageInput, setRmsPageInput] = useState('1');
   const [rmsSearchFilter, setRmsSearchFilter] = useState('');
-  const [rmsList, setRmsList] = useState<any[]>([]);
+  const [rmsList, setRmsList] = useState<RmsStorageRow[]>([]);
   const [showRmsClearConfirm, setShowRmsClearConfirm] = useState(false);
   const [editingRmsParticularsIdx, setEditingRmsParticularsIdx] = useState<number | null>(null);
 
   useEffect(() => {
-    setRmsPageInput(String(rmsPage));
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setRmsPageInput(String(rmsPage));
+    });
+    return () => { cancelled = true; };
   }, [rmsPage]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2553,18 +2224,6 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     }
   };
 
-  useEffect(() => {
-    if (activeSubView === 'warehouse_dept') {
-      fetchFgStorage();
-    }
-  }, [fgPage, fgSearchFilter, activeSubView]);
-
-  useEffect(() => {
-    if (activeSubView === 'rm_stock') {
-      fetchRmsStorage();
-    }
-  }, [rmsPage, rmsSearchFilter, activeSubView]);
-
   const updateFgCell = (idx: number, field: string, val: string) => {
     setFgList(prev => {
       const updated = [...prev];
@@ -2589,10 +2248,10 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
         row[field] = val.toUpperCase();
       }
       
-      const qty = parseFloat(row.qty_in_kgs_ltr) || 0;
-      const prod = parseFloat(row.production) || 0;
+      const qty = parseFloat(String(row.qty_in_kgs_ltr)) || 0;
+      const prod = parseFloat(String(row.production)) || 0;
       const total = qty + prod;
-      const disp = parseFloat(row.dispatch) || 0;
+      const disp = parseFloat(String(row.dispatch)) || 0;
       const bal = total - disp;
 
       row.total = total;
@@ -2604,7 +2263,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       if (debounceTimers.current[timerKey]) clearTimeout(debounceTimers.current[timerKey]);
       debounceTimers.current[timerKey] = window.setTimeout(async () => {
         if (!row.particulars && row.id) {
-          const [delSuccess] = await FinishGoodAPI.saveEntries(productName, [], [row.id]);
+          const [delSuccess] = await FinishGoodAPI.saveEntries(productName, [], [Number(row.id)]);
           if (delSuccess) {
             setFgList(current => {
               const currUpdated = [...current];
@@ -2662,7 +2321,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     setLoading(false);
 
     if (success && data && typeof data !== 'string') {
-      const allotments: Record<string, number> = (data as any).allotments || {};
+      const allotments: Record<string, number> = (data as { allotments?: Record<string, number> }).allotments || {};
       const parsed = Object.entries(allotments).map(([customer, qty]) => ({
         customer,
         qty: String(qty)
@@ -2678,10 +2337,6 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     setShowManageSubAllotmentsModal(true);
     setNewSubCustomer('');
     setNewSubQty('');
-  };
-
-  const addAllotmentItem = () => {
-    setAllotmentList(prev => [...prev, { customer: '', qty: '' }]);
   };
 
   const removeAllotmentItem = (idx: number) => {
@@ -2789,7 +2444,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
   const confirmFgClear = async () => {
     setShowFgClearConfirm(false);
-    const idsToDelete = fgList.filter(row => row.id).map(row => row.id);
+    const idsToDelete = fgList.filter(row => row.id).map(row => Number(row.id));
     setLoading(true);
     const [success, res] = await FinishGoodAPI.saveEntries(productName, [], idsToDelete);
     setLoading(false);
@@ -2802,7 +2457,13 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   };
 
   const handleFgDeleteRow = async (id: number) => {
-    if (!window.confirm("Are you sure you want to delete this entry? This cannot be undone.")) return;
+    const confirmed = await askConfirm({
+      title: 'Delete Entry',
+      message: 'Are you sure you want to delete this entry? This cannot be undone.',
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     setLoading(true);
     const [success, res] = await FinishGoodAPI.saveEntries(productName, [], [id]);
     setLoading(false);
@@ -2835,7 +2496,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
     const deleteIds = fgList
       .filter(row => !row.particulars && row.id)
-      .map(row => row.id);
+      .map(row => Number(row.id));
 
     const [saveSuccess, response] = await FinishGoodAPI.saveEntries(productName, entriesToSave, deleteIds);
 
@@ -2856,18 +2517,17 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     }
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const exportFgToExcel = async (showLoading: any = true) => {
+  const exportFgToExcel = async (showLoading = true) => {
     const shouldShowLoading = showLoading !== false;
     if (shouldShowLoading) setLoading(true);
-    let allEntries: any[] = [];
+    let allEntries: FgStorageRow[] = [];
     try {
       const [success, data] = await FinishGoodAPI.getAllEntries(
         productName,
         fgSearchFilter
       );
       if (success && Array.isArray(data) && data.length > 0) {
-        allEntries = data;
+        allEntries = data as FgStorageRow[];
       }
     } catch (err) {
       console.warn('Failed fetching all FG entries from API:', err);
@@ -2894,7 +2554,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       const parts = productFull.split(" - ");
       const mainProd = parts[0] || '';
       const category = getCategoryForProduct(mainProd);
-      const [sortProdIdx, _, displayName] = getSortKeys(mainProd);
+      const [sortProdIdx, , displayName] = getSortKeys(mainProd);
       
       let catIndex = CATEGORY_ORDER.indexOf(category);
       if (catIndex === -1) catIndex = 999;
@@ -2989,11 +2649,11 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       const batchNo = String(entry.batch_no || '').toUpperCase();
       const dateVal = String(entry.date || '').toUpperCase();
       
-      const qtyVal = parseFloat(entry.qty_in_kgs_ltr) || 0;
-      const prodVal = parseFloat(entry.production) || 0;
-      const totalVal = parseFloat(entry.total) || 0;
-      const dispatchVal = parseFloat(entry.dispatch) || 0;
-      const balanceVal = parseFloat(entry.balance) || 0;
+      const qtyVal = parseFloat(String(entry.qty_in_kgs_ltr)) || 0;
+      const prodVal = parseFloat(String(entry.production)) || 0;
+      const totalVal = parseFloat(String(entry.total)) || 0;
+      const dispatchVal = parseFloat(String(entry.dispatch)) || 0;
+      const balanceVal = parseFloat(String(entry.balance)) || 0;
 
       sumQty += qtyVal;
       sumProd += prodVal;
@@ -3054,18 +2714,17 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     onShowToast('Finished Goods Report exported successfully.', 'success');
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const exportFgToPdf = async (showLoading: any = true) => {
+  const exportFgToPdf = async (showLoading = true) => {
     const shouldShowLoading = showLoading !== false;
     if (shouldShowLoading) setLoading(true);
-    let allEntries: any[] = [];
+    let allEntries: FgStorageRow[] = [];
     try {
       const [success, data] = await FinishGoodAPI.getAllEntries(
         productName,
         fgSearchFilter
       );
       if (success && Array.isArray(data) && data.length > 0) {
-        allEntries = data;
+        allEntries = data as FgStorageRow[];
       }
     } catch (err) {
       console.warn('Failed fetching FG entries for PDF:', err);
@@ -3092,7 +2751,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       const parts = productFull.split(" - ");
       const mainProd = parts[0] || '';
       const category = getCategoryForProduct(mainProd);
-      const [sortProdIdx, _, displayName] = getSortKeys(mainProd);
+      const [sortProdIdx, , displayName] = getSortKeys(mainProd);
       
       let catIndex = CATEGORY_ORDER.indexOf(category);
       if (catIndex === -1) catIndex = 999;
@@ -3136,18 +2795,18 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
     let sumQty = 0, sumProd = 0, sumTotal = 0, sumDispatch = 0, sumBalance = 0;
 
-    const body: any[] = [];
+    const body: Array<Array<string | number>> = [];
     processedData.forEach(entry => {
       const particularsRaw = String(entry.product || '');
       const particularsDisplay = particularsRaw.includes(" - ") 
         ? particularsRaw.split(" - ")[1].trim().toUpperCase() 
         : particularsRaw.toUpperCase();
 
-      const qtyVal = parseFloat(entry.qty_in_kgs_ltr) || 0;
-      const prodVal = parseFloat(entry.production) || 0;
-      const totalVal = parseFloat(entry.total) || 0;
-      const dispatchVal = parseFloat(entry.dispatch) || 0;
-      const balanceVal = parseFloat(entry.balance) || 0;
+      const qtyVal = parseFloat(String(entry.qty_in_kgs_ltr ?? 0)) || 0;
+      const prodVal = parseFloat(String(entry.production ?? 0)) || 0;
+      const totalVal = parseFloat(String(entry.total ?? 0)) || 0;
+      const dispatchVal = parseFloat(String(entry.dispatch ?? 0)) || 0;
+      const balanceVal = parseFloat(String(entry.balance ?? 0)) || 0;
 
       sumQty += qtyVal;
       sumProd += prodVal;
@@ -3284,6 +2943,42 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     }
   };
 
+  useEffect(() => {
+    if (activeSubView === 'warehouse_dept') {
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) void fetchFgStorage();
+      });
+      return () => { cancelled = true; };
+    }
+  }, [fgPage, fgSearchFilter, activeSubView]);
+
+  useEffect(() => {
+    if (activeSubView === 'rm_stock') {
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) void fetchRmsStorage();
+      });
+      return () => { cancelled = true; };
+    }
+  }, [rmsPage, rmsSearchFilter, activeSubView]);
+
+  useEffect(() => {
+    if (activeSubView === 'formulation_sheet') {
+      const preloadedBatch = sessionStorage.getItem('bpbs_preloaded_batch');
+      if (preloadedBatch) {
+        sessionStorage.removeItem('bpbs_preloaded_batch');
+        let cancelled = false;
+        Promise.resolve().then(() => {
+          if (cancelled) return;
+          setBpbsHeader(prev => ({ ...prev, batch_no: preloadedBatch }));
+          void handleBPBSLoad(preloadedBatch);
+        });
+        return () => { cancelled = true; };
+      }
+    }
+  }, [activeSubView]);
+
   const updateRmsCell = (idx: number, field: string, val: string) => {
     setRmsList(prev => {
       const updated = [...prev];
@@ -3308,10 +3003,10 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
         row[field] = val.toUpperCase();
       }
       
-      const qty = parseFloat(row.qty_in_kgs_ltr) || 0;
-      const prod = parseFloat(row.production) || 0;
+      const qty = parseFloat(String(row.qty_in_kgs_ltr)) || 0;
+      const prod = parseFloat(String(row.production)) || 0;
       const total = qty + prod;
-      const disp = parseFloat(row.dispatch) || 0;
+      const disp = parseFloat(String(row.dispatch)) || 0;
       const bal = total - disp;
 
       row.total = total;
@@ -3323,7 +3018,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       if (debounceTimers.current[timerKey]) clearTimeout(debounceTimers.current[timerKey]);
       debounceTimers.current[timerKey] = window.setTimeout(async () => {
         if (!row.particulars && row.id) {
-          const [delSuccess] = await RMStockAPI.saveEntries(productName, [], [row.id]);
+          const [delSuccess] = await RMStockAPI.saveEntries(productName, [], [Number(row.id)]);
           if (delSuccess) {
             setRmsList(current => {
               const currUpdated = [...current];
@@ -3393,7 +3088,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
   const confirmRmsClear = async () => {
     setShowRmsClearConfirm(false);
-    const idsToDelete = rmsList.filter(row => row.id).map(row => row.id);
+    const idsToDelete = rmsList.filter(row => row.id).map(row => Number(row.id));
     setLoading(true);
     const [success, res] = await RMStockAPI.saveEntries(productName, [], idsToDelete);
     setLoading(false);
@@ -3406,7 +3101,13 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   };
 
   const handleRmsDeleteRow = async (id: number) => {
-    if (!window.confirm("Are you sure you want to delete this entry? This cannot be undone.")) return;
+    const confirmed = await askConfirm({
+      title: 'Delete Entry',
+      message: 'Are you sure you want to delete this entry? This cannot be undone.',
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     setLoading(true);
     const [success, res] = await RMStockAPI.saveEntries(productName, [], [id]);
     setLoading(false);
@@ -3439,7 +3140,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
     const deleteIds = rmsList
       .filter(row => !row.particulars && row.id)
-      .map(row => row.id);
+      .map(row => Number(row.id));
 
     const [saveSuccess, response] = await RMStockAPI.saveEntries(productName, entriesToSave, deleteIds);
 
@@ -3481,7 +3182,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       const productFull = entry.product || '';
       const parts = productFull.split(" - ");
       const mainProd = parts[0] || '';
-      const [sortProdIdx, _, displayName] = getSortKeys(mainProd);
+      const [sortProdIdx, , displayName] = getSortKeys(mainProd);
 
       return {
         ...entry,
@@ -3552,11 +3253,11 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       const batchNo = String(entry.batch_no || '').toUpperCase();
       const dateVal = String(entry.date || '').toUpperCase();
       
-      const qtyVal = parseFloat(entry.qty_in_kgs_ltr) || 0;
-      const prodVal = parseFloat(entry.production) || 0;
-      const totalVal = parseFloat(entry.total) || 0;
-      const dispatchVal = parseFloat(entry.dispatch) || 0;
-      const balanceVal = parseFloat(entry.balance) || 0;
+      const qtyVal = parseFloat(String(entry.qty_in_kgs_ltr)) || 0;
+      const prodVal = parseFloat(String(entry.production)) || 0;
+      const totalVal = parseFloat(String(entry.total)) || 0;
+      const dispatchVal = parseFloat(String(entry.dispatch)) || 0;
+      const balanceVal = parseFloat(String(entry.balance)) || 0;
 
       sumQty += qtyVal;
       sumProd += prodVal;
@@ -3620,7 +3321,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   // ==========================================================================
   // 6. MATERIAL REQUISITION (mrq.py)
   // ==========================================================================
-  const [mrqRows, setMrqRows] = useState<any[]>(() => {
+  const [mrqRows, setMrqRows] = useState<MrqRow[]>(() => {
     const cached = localStorage.getItem('mrq_autosave_data');
     if (cached) {
       try {
@@ -3776,7 +3477,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
   // ==========================================================================
   // 7. REJECTED MATERIAL RECORD (rjm.py)
   // ==========================================================================
-  const [rjmRows, setRjmRows] = useState<any[]>(() => {
+  const [rjmRows, setRjmRows] = useState<RjmRow[]>(() => {
     const cached = localStorage.getItem('rjm_autosave_data');
     if (cached) {
       try {
@@ -4258,430 +3959,30 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       {/* ======================================================================
           DISPATCH REGISTER (dispatch_register.py)
           ====================================================================== */}
-      {activeSubView === 'dispatch_register' && (
-        <div className="glass-card animated-fade" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          
-          {/* Navigation Tab Header */}
-          <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', gap: '16px' }}>
-            <button className={`theme-switch-btn ${activeTab === 'entry' ? 'btn-primary' : ''}`} style={{ padding: '8px 16px', borderRadius: 'var(--radius-sm)' }} onClick={() => setActiveTab('entry')}>
-              Data Entry
-            </button>
-            <button className={`theme-switch-btn ${activeTab === 'history' ? 'btn-primary' : ''}`} style={{ padding: '8px 16px', borderRadius: 'var(--radius-sm)' }} onClick={() => setActiveTab('history')}>
-              Search History Log
-            </button>
-          </div>
-
-          {activeTab === 'entry' ? (
-            <>
-              {/* Dispatch Register Toolbar Parity */}
-              <div style={{ 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'space-between', 
-                gap: '16px', 
-                backgroundColor: '#ffffff', 
-                padding: '12px 16px', 
-                borderBottom: '1px solid #cbd5e1', 
-                minHeight: '80px',
-                boxSizing: 'border-box',
-                flexWrap: 'wrap',
-                borderRadius: '6px',
-                marginBottom: '16px'
-              }}>
-
-                {/* Dispatch Date Outline Field */}
-                <div style={{ position: 'relative', width: '140px', height: '38px' }}>
-                  <span style={{
-                    position: 'absolute',
-                    top: '-8px',
-                    left: '10px',
-                    background: '#ffffff',
-                    padding: '0 4px',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: '#475569',
-                    zIndex: 1,
-                    pointerEvents: 'none'
-                  }}>
-                    Dispatch Date
-                  </span>
-                  <input 
-                    type="text" 
-                    className="field-input" 
-                    value={drHeader.dispatch_date} 
-                    onChange={e => setDrHeader(p => ({ ...p, dispatch_date: e.target.value }))} 
-                    style={{ 
-                      textAlign: 'center', 
-                      height: '100%', 
-                      width: '100%', 
-                      border: '1.5px solid #cbd5e1', 
-                      borderRadius: '6px', 
-                      padding: '0 10px', 
-                      fontSize: '14px',
-                      boxSizing: 'border-box'
-                    }} 
-                  />
-                </div>
-
-                {/* Customer Name Outline Field */}
-                <div style={{ position: 'relative', flexGrow: 1, minWidth: '180px', maxWidth: '350px', height: '38px' }}>
-                  <span style={{
-                    position: 'absolute',
-                    top: '-8px',
-                    left: '10px',
-                    background: '#ffffff',
-                    padding: '0 4px',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: '#475569',
-                    zIndex: 1,
-                    pointerEvents: 'none'
-                  }}>
-                    Customer Name
-                  </span>
-                  <input 
-                    type="text" 
-                    className="field-input" 
-                    value={drHeader.customer_name} 
-                    onChange={e => setDrHeader(p => ({ ...p, customer_name: e.target.value }))} 
-                    placeholder="Customer Name"
-                    style={{ 
-                      height: '100%', 
-                      width: '100%', 
-                      border: '1.5px solid #cbd5e1', 
-                      borderRadius: '6px', 
-                      padding: '0 12px', 
-                      fontSize: '14px',
-                      boxSizing: 'border-box'
-                    }} 
-                  />
-                </div>
-
-                {/* Divider & Grand Total */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{ width: '1px', height: '24px', backgroundColor: '#cbd5e1' }}></div>
-                  <span style={{ fontWeight: 'bold', fontSize: '15px', color: '#334155', whiteSpace: 'nowrap' }}>
-                    Grand Total: {drGrandTotal.toFixed(2)}
-                  </span>
-                </div>
-
-                {/* Buttons Container */}
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  {/* Load Button */}
-                  <button onClick={handleDrLoad} style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    height: '38px',
-                    padding: '0 16px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    borderRadius: '4px',
-                    border: 'none',
-                    backgroundColor: '#2563eb', // ft.Colors.BLUE_600
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                  }}>
-                    <History size={16} /> Load
-                  </button>
-
-                  {/* Save Button */}
-                  <button onClick={handleDrSubmitAndExport} style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    height: '38px',
-                    padding: '0 16px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    borderRadius: '4px',
-                    border: 'none',
-                    backgroundColor: '#10b981', // C_SUCCESS (#10b981)
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                  }}>
-                    <Save size={16} /> Save
-                  </button>
-
-                  {/* Print Button */}
-                  <button onClick={handleDrSubmitAndExport} style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    height: '38px',
-                    padding: '0 16px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    borderRadius: '4px',
-                    border: 'none',
-                    backgroundColor: '#3b82f6', // C_ACCENT (#3b82f6)
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                  }}>
-                    <Printer size={16} /> Print
-                  </button>
-
-                  {/* Clear Button */}
-                  <button onClick={handleDrClear} style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    height: '38px',
-                    padding: '0 16px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    borderRadius: '4px',
-                    border: 'none',
-                    backgroundColor: '#c2410c', // ft.Colors.ORANGE_700
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                  }}>
-                    <Trash2 size={16} /> Clear
-                  </button>
-                </div>
-              </div>
-
-              {/* Data Table */}
-              <div className="table-scroll-container" style={{ maxHeight: '480px', overflowX: 'auto' }}>
-                <table style={{ borderCollapse: 'collapse', border: '1px solid #cbd5e1', width: '100%', minWidth: '1760px' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#0f172a', color: '#ffffff', height: '50px' }}>
-                      <th style={{ width: '90px', textAlign: 'center', borderRight: '1px solid #334155', borderBottom: '1px solid #cbd5e1', padding: '8px', fontSize: '13px', fontWeight: 'bold' }}>Sr.</th>
-                      <th style={{ width: '480px', textAlign: 'center', borderRight: '1px solid #334155', borderBottom: '1px solid #cbd5e1', padding: '8px 14px', fontSize: '13px', fontWeight: 'bold' }}>Product Name</th>
-                      <th style={{ width: '430px', textAlign: 'center', borderRight: '1px solid #334155', borderBottom: '1px solid #cbd5e1', padding: '8px 14px', fontSize: '13px', fontWeight: 'bold' }}>Batch No.</th>
-                      <th style={{ width: '530px', textAlign: 'center', borderRight: '1px solid #334155', borderBottom: '1px solid #cbd5e1', padding: '8px', fontSize: '13px', fontWeight: 'bold' }}>Packaging Details</th>
-                      <th style={{ width: '230px', textAlign: 'center', borderBottom: '1px solid #cbd5e1', padding: '8px 16px', fontSize: '13px', fontWeight: 'bold' }}>Total Qty</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {drRows.map((r, idx) => (
-                      <tr key={idx} style={{ height: '48px' }}>
-                        {/* Sr. Cell */}
-                        <td style={{ 
-                          width: '60px', 
-                          textAlign: 'center', 
-                          backgroundColor: '#f8fafc',
-                          fontWeight: 500, 
-                          borderRight: '1px solid #cbd5e1', 
-                          borderBottom: '1px solid #cbd5e1', 
-                          fontSize: '13px',
-                          color: '#334155'
-                        }}>{idx + 1}</td>
-                        
-                        {/* Product Cell */}
-                        <td 
-                          onClick={() => handleDrProductClick(idx)} 
-                          style={{ 
-                            width: '450px', 
-                            cursor: 'pointer', 
-                            backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                            borderRight: '1px solid #cbd5e1', 
-                            borderBottom: '1px solid #cbd5e1',
-                            padding: 0
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px', height: '100%' }}>
-                            <Search size={16} color={r.product_name_field ? '#475569' : '#94a3b8'} style={{ flexShrink: 0 }} />
-                            <span style={{ 
-                              color: r.product_name_field ? '#000000' : '#94a3b8', 
-                              fontWeight: r.product_name_field ? 'bold' : 'normal',
-                              fontSize: '14px',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis'
-                            }}>
-                              {r.product_name_field ? r.product_name_field.split('-').pop()?.trim() : 'Select Product...'}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* Batch Cell */}
-                        <td 
-                          onClick={() => handleDrBatchClick(idx)} 
-                          style={{ 
-                            width: '400px', 
-                            cursor: 'pointer', 
-                            backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                            borderRight: '1px solid #cbd5e1', 
-                            borderBottom: '1px solid #cbd5e1',
-                            padding: 0
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px', height: '100%' }}>
-                            <QrCode size={16} color={r.batch_no ? '#475569' : '#94a3b8'} style={{ flexShrink: 0 }} />
-                            <span style={{ 
-                              color: r.batch_no ? '#000000' : (r.product_name_field ? '#94a3b8' : '#cbd5e1'), 
-                              fontWeight: r.batch_no ? 'bold' : 'normal',
-                              fontSize: '14px',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis'
-                            }}>
-                              {r.batch_no ? r.batch_no : (r.product_name_field ? 'Select Batch...' : 'Select Product First...')}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* Packaging Details Cell */}
-                        <td 
-                          onClick={() => handleDrPkgClick(idx)} 
-                          style={{ 
-                            width: '500px', 
-                            cursor: 'pointer', 
-                            backgroundColor: '#e0f2fe', // ft.Colors.BLUE_50
-                            borderRight: '1px solid #cbd5e1', 
-                            borderBottom: '1px solid #cbd5e1',
-                            padding: 0,
-                            textAlign: 'center'
-                          }}
-                        >
-                          <div style={{ 
-                            display: 'flex', 
-                            flexDirection: 'column', 
-                            alignItems: 'center', 
-                            justifyContent: 'center', 
-                            minHeight: '48px', 
-                            padding: '4px 10px',
-                            boxSizing: 'border-box'
-                          }}>
-                            {r.packaging_details.length > 0 ? (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'center' }}>
-                                {r.packaging_details.map((p: any, i: number) => {
-                                  const qty = parseFloat(p.size) * (parseInt(p.packets) || 0);
-                                  return (
-                                    <span key={i} style={{ color: '#000000', fontSize: '13px', fontWeight: 500 }}>
-                                      {p.packets}x{p.size}{p.unit} = {qty.toFixed(1)}{p.unit}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            ) : (
-                              <span style={{ color: '#1d4ed8', fontSize: '13px', fontWeight: 500 }}>
-                                Click to add...
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Total Qty Cell */}
-                        <td style={{ 
-                          width: '200px', 
-                          textAlign: 'right', 
-                          backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                          borderBottom: '1px solid #cbd5e1', 
-                          fontWeight: 'bold', 
-                          paddingRight: '16px',
-                          fontSize: '14px',
-                          color: '#000000'
-                        }}>
-                          {r.total_qty.toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          ) : (
-            // History Log Tab
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', backgroundColor: 'var(--bg-app)', padding: '16px', borderRadius: 'var(--radius-md)' }}>
-                <div className="form-input-container">
-                  <span className="form-label">From Date</span>
-                  <input type="text" className="field-input" placeholder="DD-MM-YYYY" value={drHistoryFilters.start_date} onChange={e => setDrHistoryFilters(p => ({ ...p, start_date: e.target.value }))} />
-                </div>
-                <div className="form-input-container">
-                  <span className="form-label">To Date</span>
-                  <input type="text" className="field-input" placeholder="DD-MM-YYYY" value={drHistoryFilters.end_date} onChange={e => setDrHistoryFilters(p => ({ ...p, end_date: e.target.value }))} />
-                </div>
-                <div className="form-input-container">
-                  <span className="form-label">Customer Filter</span>
-                  <input type="text" className="field-input" placeholder="Customer name" value={drHistoryFilters.customer} onChange={e => setDrHistoryFilters(p => ({ ...p, customer: e.target.value }))} />
-                </div>
-                <div className="form-input-container">
-                  <span className="form-label">Batch Filter</span>
-                  <input type="text" className="field-input" placeholder="Batch No." value={drHistoryFilters.batch} onChange={e => setDrHistoryFilters(p => ({ ...p, batch: e.target.value }))} />
-                </div>
-                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                  <button onClick={handleDrHistorySearch} className="btn-primary" style={{ height: '38px', width: '100%' }}>
-                    <Search size={16} /> Search History
-                  </button>
-                </div>
-              </div>
-
-              <div ref={drHistoryScrollRef} onScroll={onDrHistoryScroll} className="table-scroll-container" style={{ maxHeight: '400px', overflowY: 'auto' }}>
-                <table className="table-locked-header" style={{ minWidth: '1310px' }}>
-                  <colgroup>
-                    <col style={{ width: '150px' }} />
-                    <col style={{ width: '250px' }} />
-                    <col style={{ width: '250px' }} />
-                    <col style={{ width: '160px' }} />
-                    <col style={{ width: '330px' }} />
-                    <col style={{ width: '170px' }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th>Dispatch Date</th>
-                      <th>Customer Name</th>
-                      <th>Product</th>
-                      <th style={{ textAlign: 'center' }}>Batch No.</th>
-                      <th>Packaging Details</th>
-                      <th style={{ textAlign: 'center' }}>Total Qty</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {drHistoryLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-light)', padding: '20px' }}>No records found. Adjust your date filters.</td>
-                      </tr>
-                    ) : (
-                      <>
-                        {drHistoryStartIdx > 0 && (
-                          <tr>
-                            <td colSpan={6} style={{ height: `${drHistoryStartIdx * 40}px`, border: 0, padding: 0 }} />
-                          </tr>
-                        )}
-                        {drHistoryLogs.slice(drHistoryStartIdx, drHistoryEndIdx).map((log, slicedIdx) => {
-                          const idx = drHistoryStartIdx + slicedIdx;
-                          const pkgs = log.packaging_details || [];
-                          return (
-                            <tr key={idx} style={{ height: '40px' }}>
-                              <td>{log.dispatch_date}</td>
-                              <td style={{ fontWeight: 600 }}>{log.customer_name}</td>
-                              <td>{log.product_name_field}</td>
-                              <td style={{ textAlign: 'center', fontWeight: 'bold' }}>{log.batch_no}</td>
-                              <td>
-                                {pkgs.map((p: any, i: number) => (
-                                  <span key={i} style={{ display: 'inline-block', backgroundColor: 'var(--bg-app)', padding: '2px 6px', margin: '2px', borderRadius: '4px', fontSize: '0.8rem' }}>
-                                    {p.packets}x{p.size}{p.unit}
-                                  </span>
-                                ))}
-                              </td>
-                              <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{log.total_qty}</td>
-                            </tr>
-                          );
-                        })}
-                        {drHistoryEndIdx < drHistoryLogs.length && (
-                          <tr>
-                            <td colSpan={6} style={{ height: `${(drHistoryLogs.length - drHistoryEndIdx) * 40}px`, border: 0, padding: 0 }} />
-                          </tr>
-                        )}
-                      </>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
+      {(activeSubView === 'dispatch_register' || activeSubView === 'dispatch_history') && (
+        <DispatchRegisterView
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          loading={loading}
+          drHeader={drHeader}
+          setDrHeader={setDrHeader}
+          drGrandTotal={drGrandTotal}
+          drRows={drRows}
+          handleDrLoad={handleDrLoad}
+          handleDrSubmitAndExport={handleDrSubmitAndExport}
+          handleDrClear={handleDrClear}
+          handleDrProductClick={handleDrProductClick}
+          handleDrBatchClick={handleDrBatchClick}
+          handleDrPkgClick={handleDrPkgClick}
+          drHistoryFilters={drHistoryFilters}
+          setDrHistoryFilters={setDrHistoryFilters}
+          handleDrHistorySearch={handleDrHistorySearch}
+          drHistoryScrollRef={drHistoryScrollRef}
+          onDrHistoryScroll={onDrHistoryScroll}
+          drHistoryLogs={drHistoryLogs}
+          drHistoryStartIdx={drHistoryStartIdx}
+          drHistoryEndIdx={drHistoryEndIdx}
+        />
       )}
 
       {/* ======================================================================
@@ -5019,581 +4320,33 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
       {/* ======================================================================
           DAILY PRODUCTION (dp.py)
           ====================================================================== */}
-      {activeSubView === 'daily_production' && (
-        <div className="glass-card animated-fade" style={{ display: 'flex', flexDirection: 'column', gap: '20px', padding: '24px', backgroundColor: '#ffffff', borderRadius: '12px', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)' }}>
-          
-          {/* Tab Selector */}
-          <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', gap: '16px', paddingBottom: '12px' }}>
-            <button 
-              className={`theme-switch-btn ${activeTab === 'entry' ? 'btn-primary' : ''}`} 
-              style={{ 
-                padding: '8px 16px', 
-                borderRadius: '8px', 
-                fontWeight: 600, 
-                backgroundColor: activeTab === 'entry' ? '#0f172a' : 'transparent', 
-                color: activeTab === 'entry' ? '#ffffff' : '#64748b',
-                border: 'none',
-                cursor: 'pointer',
-                transition: 'all 0.2s'
-              }} 
-              onClick={() => setActiveTab('entry')}
-            >
-              Daily Entry Grid
-            </button>
-            <button 
-              className={`theme-switch-btn ${activeTab === 'history' ? 'btn-primary' : ''}`} 
-              style={{ 
-                padding: '8px 16px', 
-                borderRadius: '8px', 
-                fontWeight: 600, 
-                backgroundColor: activeTab === 'history' ? '#0f172a' : 'transparent', 
-                color: activeTab === 'history' ? '#ffffff' : '#64748b',
-                border: 'none',
-                cursor: 'pointer',
-                transition: 'all 0.2s'
-              }} 
-              onClick={() => setActiveTab('history')}
-            >
-              Daily History Logs
-            </button>
-          </div>
-
-          {activeTab === 'entry' ? (
-            <>
-              {/* Toolbar Header (Flet style) */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', paddingBottom: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ backgroundColor: '#eff6ff', padding: '8px', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Factory size={24} color="#3b82f6" />
-                  </div>
-                  <div>
-                    <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Daily Production</h3>
-                    <p style={{ fontSize: '0.75rem', color: '#64748b', margin: 0 }}>Production Department</p>
-                  </div>
-                </div>
-
-                {/* Center Block Date & Totals */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', margin: '0 auto' }}>
-                  {/* Date Input */}
-                  <div style={{ display: 'flex', flexDirection: 'column', width: '130px' }}>
-                    <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginBottom: '2px' }}>Date</span>
-                    <input 
-                      type="date" 
-                      style={{ 
-                        padding: '6px 10px', 
-                        fontSize: '0.85rem', 
-                        fontWeight: 'bold', 
-                        color: '#0f172a', 
-                        border: '1px solid #cbd5e1', 
-                        borderRadius: '6px', 
-                        textAlign: 'center',
-                        outline: 'none'
-                      }} 
-                      value={dpDate} 
-                      onChange={e => setDpDate(e.target.value)} 
-                    />
-                  </div>
-
-                  <div style={{ height: '30px', width: '1px', backgroundColor: '#e2e8f0' }} />
-
-                  {/* Math Totals */}
-                  <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#16a34a' }}>Kgs: {dpTotalKgs.toFixed(2)}</span>
-                    <div style={{ height: '20px', width: '1px', backgroundColor: '#e2e8f0' }} />
-                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#2563eb' }}>Ltr: {dpTotalLtr.toFixed(2)}</span>
-                    <div style={{ height: '20px', width: '1px', backgroundColor: '#e2e8f0' }} />
-                    <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1e293b' }}>Total: {(dpTotalKgs + dpTotalLtr).toFixed(2)}</span>
-                  </div>
-                </div>
-
-                {/* Right Buttons */}
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button 
-                    onClick={loadDpDayEntries} 
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '6px', 
-                      backgroundColor: '#0f172a', 
-                      color: '#ffffff', 
-                      border: 'none', 
-                      padding: '8px 16px', 
-                      borderRadius: '6px', 
-                      fontWeight: 600, 
-                      fontSize: '0.85rem', 
-                      cursor: 'pointer' 
-                    }}
-                  >
-                    <RefreshCw size={14} /> Refresh
-                  </button>
-                  <button 
-                    onClick={handleDpSaveAndExport} 
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '6px', 
-                      backgroundColor: '#10b981', 
-                      color: '#ffffff', 
-                      border: 'none', 
-                      padding: '8px 16px', 
-                      borderRadius: '6px', 
-                      fontWeight: 600, 
-                      fontSize: '0.85rem', 
-                      cursor: 'pointer' 
-                    }}
-                  >
-                    <Download size={14} /> Export
-                  </button>
-                  <button 
-                    onClick={handleDpSaveAndExport} 
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '6px', 
-                      backgroundColor: '#3b82f6', 
-                      color: '#ffffff', 
-                      border: 'none', 
-                      padding: '8px 16px', 
-                      borderRadius: '6px', 
-                      fontWeight: 600, 
-                      fontSize: '0.85rem', 
-                      cursor: 'pointer' 
-                    }}
-                  >
-                    <Printer size={14} /> Print
-                  </button>
-                </div>
-              </div>
-
-              {/* Grid 20 Rows */}
-              <div className="table-scroll-container" style={{ maxHeight: '500px', border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1790px' }}>
-                  <thead>
-                    <tr style={{ position: 'sticky', top: 0, zIndex: 10 }}>
-                      <th style={{ width: '90px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Sr</th>
-                      <th style={{ width: '380px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Customer Name</th>
-                      <th style={{ width: '480px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Product Name</th>
-                      <th style={{ width: '280px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Batch No.</th>
-                      <th style={{ width: '180px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Quantity</th>
-                      <th style={{ width: '150px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Unit</th>
-                      <th style={{ width: '330px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Charged By</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dpRows.map((r, idx) => {
-                      const isEven = idx % 2 === 0;
-                      const rowBg = isEven ? '#ffffff' : '#f8fafc';
-                      
-                      const prodFull = r.product_name_field || '';
-                      const displayProd = prodFull.includes(" - ") ? prodFull.split(" - ")[1] : prodFull;
-
-                      return (
-                        <tr key={idx} style={{ height: '44px', backgroundColor: rowBg }}>
-                          <td style={{ textAlign: 'center', fontWeight: 600, border: '1px solid #cbd5e1', color: '#475569' }}>{idx + 1}</td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: 0 }}>
-                            <input 
-                              id={`dp-input-${idx}-customer_name`} 
-                              type="text" 
-                              className="cell-input" 
-                              style={{ 
-                                width: '100%', 
-                                border: 'none', 
-                                padding: '10px 8px', 
-                                backgroundColor: 'transparent',
-                                outline: 'none'
-                              }}
-                              value={r.customer_name} 
-                              readOnly 
-                              placeholder="Customer" 
-                            />
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: 0 }}>
-                            <input 
-                              id={`dp-input-${idx}-product_name_field`} 
-                              type="text" 
-                              className="cell-input" 
-                              style={{ 
-                                width: '100%', 
-                                border: 'none', 
-                                padding: '10px 8px', 
-                                backgroundColor: 'transparent',
-                                outline: 'none'
-                              }}
-                              value={displayProd} 
-                              readOnly 
-                              placeholder="Product description" 
-                            />
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: 0 }}>
-                            <input 
-                              id={`dp-input-${idx}-batch_no`} 
-                              type="text" 
-                              className="cell-input" 
-                              style={{ 
-                                width: '100%', 
-                                border: 'none', 
-                                padding: '10px 8px', 
-                                backgroundColor: 'transparent',
-                                textAlign: 'center',
-                                fontWeight: 'bold',
-                                textTransform: 'uppercase',
-                                outline: 'none'
-                              }}
-                              value={r.batch_no} 
-                              onChange={e => updateDpRow(idx, 'batch_no', e.target.value)} 
-                              onKeyDown={e => handleGridKeyDown(e, idx, 2, ['customer_name', 'product_name_field', 'batch_no', 'qty', 'qty_unit', 'charged_by'], 20, 'dp')} 
-                              placeholder="BATCH NO" 
-                            />
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: 0 }}>
-                            <input 
-                              id={`dp-input-${idx}-qty`} 
-                              type="text" 
-                              className="cell-input" 
-                              style={{ 
-                                width: '100%', 
-                                border: 'none', 
-                                padding: '10px 8px', 
-                                backgroundColor: 'transparent',
-                                textAlign: 'center',
-                                outline: 'none'
-                              }}
-                              value={r.qty} 
-                              onChange={e => updateDpRow(idx, 'qty', e.target.value)} 
-                              onKeyDown={e => handleGridKeyDown(e, idx, 3, ['customer_name', 'product_name_field', 'batch_no', 'qty', 'qty_unit', 'charged_by'], 20, 'dp')} 
-                              placeholder="0.00" 
-                            />
-                          </td>
-                          <td style={{ textAlign: 'center', border: '1px solid #cbd5e1', padding: '4px' }}>
-                            <span 
-                              style={{
-                                display: 'inline-block',
-                                padding: '4px 12px',
-                                borderRadius: '12px',
-                                fontSize: '0.75rem',
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                backgroundColor: r.qty_unit === 'kgs' ? '#e8f5e9' : '#e3f2fd',
-                                color: r.qty_unit === 'kgs' ? '#2e7d32' : '#1565c0',
-                                border: `1px solid ${r.qty_unit === 'kgs' ? '#a5d6a7' : '#90caf9'}`
-                              }}
-                            >
-                              {r.qty_unit}
-                            </span>
-                          </td>
-                          <td style={{ border: '1px solid #cbd5e1', padding: 0 }}>
-                            <input 
-                              id={`dp-input-${idx}-charged_by`} 
-                              type="text" 
-                              className="cell-input" 
-                              style={{ 
-                                width: '100%', 
-                                border: 'none', 
-                                padding: '10px 8px', 
-                                backgroundColor: 'transparent',
-                                textAlign: 'center',
-                                textTransform: 'uppercase',
-                                outline: 'none'
-                              }}
-                              value={r.charged_by} 
-                              onChange={e => updateDpRow(idx, 'charged_by', e.target.value.toUpperCase())} 
-                              onKeyDown={e => handleGridKeyDown(e, idx, 5, ['customer_name', 'product_name_field', 'batch_no', 'qty', 'qty_unit', 'charged_by'], 20, 'dp')} 
-                              placeholder="USER" 
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          ) : (
-            // Daily Production History Tab
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              
-              {/* History Header Toolbar */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ backgroundColor: '#f1f5f9', padding: '8px', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <History size={24} color="#64748b" />
-                  </div>
-                  <div>
-                    <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Daily Production History</h3>
-                    <p style={{ fontSize: '0.75rem', color: '#64748b', margin: 0 }}>History Logs & Audit Trails</p>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button 
-                    onClick={exportDpHistoryToPdf} 
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '6px', 
-                      backgroundColor: '#dc2626', 
-                      color: '#ffffff', 
-                      border: 'none', 
-                      padding: '8px 16px', 
-                      borderRadius: '6px', 
-                      fontWeight: 600, 
-                      fontSize: '0.85rem', 
-                      cursor: 'pointer' 
-                    }}
-                  >
-                    <FileText size={14} /> PDF
-                  </button>
-                  <button 
-                    onClick={exportDpHistoryToExcel} 
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '6px', 
-                      backgroundColor: '#15803d', 
-                      color: '#ffffff', 
-                      border: 'none', 
-                      padding: '8px 16px', 
-                      borderRadius: '6px', 
-                      fontWeight: 600, 
-                      fontSize: '0.85rem', 
-                      cursor: 'pointer' 
-                    }}
-                  >
-                    <Table size={14} /> Excel
-                  </button>
-                </div>
-              </div>
-
-              {/* Advanced Filter Inputs Container */}
-              <div style={{ 
-                display: 'grid', 
-                gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', 
-                gap: '12px', 
-                backgroundColor: '#f8fafc', 
-                padding: '16px', 
-                borderRadius: '8px',
-                border: '1px solid #e2e8f0',
-                alignItems: 'flex-end'
-              }}>
-                <div className="form-input-container" style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', marginBottom: '4px' }}>From Date</span>
-                  <input 
-                    type="text" 
-                    className="field-input" 
-                    placeholder="DD-MM-YYYY" 
-                    style={{ padding: '8px 10px', fontSize: '0.85rem', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff' }}
-                    value={dpHistoryFilters.start_date} 
-                    onChange={e => setDpHistoryFilters(p => ({ ...p, start_date: e.target.value }))} 
-                  />
-                </div>
-                <div className="form-input-container" style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', marginBottom: '4px' }}>To Date</span>
-                  <input 
-                    type="text" 
-                    className="field-input" 
-                    placeholder="DD-MM-YYYY" 
-                    style={{ padding: '8px 10px', fontSize: '0.85rem', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff' }}
-                    value={dpHistoryFilters.end_date} 
-                    onChange={e => setDpHistoryFilters(p => ({ ...p, end_date: e.target.value }))} 
-                  />
-                </div>
-                <div className="form-input-container" style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', marginBottom: '4px' }}>Customer Name</span>
-                  <input 
-                    type="text" 
-                    className="field-input" 
-                    placeholder="Customer filter" 
-                    style={{ padding: '8px 10px', fontSize: '0.85rem', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff' }}
-                    value={dpHistoryFilters.customer} 
-                    onChange={e => setDpHistoryFilters(p => ({ ...p, customer: e.target.value }))} 
-                  />
-                </div>
-                <div className="form-input-container" style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', marginBottom: '4px' }}>Batch No.</span>
-                  <input 
-                    type="text" 
-                    className="field-input" 
-                    placeholder="Batch filter" 
-                    style={{ padding: '8px 10px', fontSize: '0.85rem', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff' }}
-                    value={dpHistoryFilters.batch} 
-                    onChange={e => setDpHistoryFilters(p => ({ ...p, batch: e.target.value }))} 
-                  />
-                </div>
-                <div className="form-input-container" style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', marginBottom: '4px' }}>Product Name</span>
-                  <input 
-                    type="text" 
-                    className="field-input" 
-                    placeholder="Product filter" 
-                    style={{ padding: '8px 10px', fontSize: '0.85rem', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff' }}
-                    value={dpHistoryFilters.product} 
-                    onChange={e => setDpHistoryFilters(p => ({ ...p, product: e.target.value }))} 
-                  />
-                </div>
-
-                {/* Actions inside filter block */}
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button 
-                    onClick={() => handleDpHistorySearch(1)} 
-                    style={{ 
-                      flex: 1,
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      gap: '4px', 
-                      backgroundColor: '#3b82f6', 
-                      color: '#ffffff', 
-                      border: 'none', 
-                      padding: '8px 12px', 
-                      borderRadius: '6px', 
-                      fontWeight: 600, 
-                      fontSize: '0.8rem', 
-                      cursor: 'pointer',
-                      height: '36px'
-                    }}
-                    title="Search"
-                  >
-                    <Search size={14} /> Search
-                  </button>
-                  <button 
-                    onClick={() => {
-                      setDpHistoryFilters({
-                        start_date: '',
-                        end_date: '',
-                        customer: '',
-                        batch: '',
-                        product: ''
-                      });
-                      setTimeout(() => handleDpHistorySearch(1), 50);
-                    }} 
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      backgroundColor: '#ef4444', 
-                      color: '#ffffff', 
-                      border: 'none', 
-                      padding: '8px 12px', 
-                      borderRadius: '6px', 
-                      fontWeight: 600, 
-                      fontSize: '0.8rem', 
-                      cursor: 'pointer',
-                      height: '36px'
-                    }}
-                    title="Clear Filters"
-                  >
-                    <X size={14} /> Clear
-                  </button>
-                </div>
-
-                {/* Pagination center box */}
-                <div style={{ 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '8px', 
-                  backgroundColor: '#ffffff', 
-                  border: '1px solid #cbd5e1', 
-                  borderRadius: '6px', 
-                  padding: '4px 8px',
-                  height: '36px',
-                  justifyContent: 'center'
-                }}>
-                  <button 
-                    disabled={dpHistoryPage <= 1} 
-                    onClick={() => handleDpHistorySearch(dpHistoryPage - 1)}
-                    style={{ border: 'none', background: 'none', cursor: dpHistoryPage <= 1 ? 'default' : 'pointer', color: dpHistoryPage <= 1 ? '#cbd5e1' : '#0f172a', display: 'flex', alignItems: 'center' }}
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: '#334155' }}>
-                    Page {dpHistoryPage} of {dpHistoryTotalPages}
-                  </span>
-                  <button 
-                    disabled={dpHistoryPage >= dpHistoryTotalPages} 
-                    onClick={() => handleDpHistorySearch(dpHistoryPage + 1)}
-                    style={{ border: 'none', background: 'none', cursor: dpHistoryPage >= dpHistoryTotalPages ? 'default' : 'pointer', color: dpHistoryPage >= dpHistoryTotalPages ? '#cbd5e1' : '#0f172a', display: 'flex', alignItems: 'center' }}
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              </div>
-
-              {/* History Table Container */}
-              <div ref={dpHistoryScrollRef} onScroll={onDpHistoryScroll} className="table-scroll-container" style={{ maxHeight: '450px', border: '1px solid #cbd5e1', borderRadius: '8px', overflowY: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1350px' }}>
-                  <thead>
-                    <tr style={{ position: 'sticky', top: 0, zIndex: 10 }}>
-                      <th style={{ width: '140px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Production Date</th>
-                      <th style={{ width: '280px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Customer Name</th>
-                      <th style={{ width: '330px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Product Name</th>
-                      <th style={{ width: '180px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Batch No.</th>
-                      <th style={{ width: '100px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Quantity</th>
-                      <th style={{ width: '80px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Unit</th>
-                      <th style={{ width: '150px', textAlign: 'center', backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 600, fontSize: '13px', padding: '12px 8px', border: '1px solid #334155' }}>Charged By</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dpHistoryLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#64748b', fontSize: '0.85rem', fontWeight: 500, backgroundColor: '#ffffff' }}>
-                          No historical production batches logged for selected filters.
-                        </td>
-                      </tr>
-                    ) : (
-                      <>
-                        {dpHistoryStartIdx > 0 && (
-                          <tr>
-                            <td colSpan={7} style={{ height: `${dpHistoryStartIdx * 40}px`, border: 0, padding: 0 }} />
-                          </tr>
-                        )}
-                        {dpHistoryLogs.slice(dpHistoryStartIdx, dpHistoryEndIdx).map((log, slicedIdx) => {
-                          const idx = dpHistoryStartIdx + slicedIdx;
-                          const isEven = idx % 2 === 0;
-                          const rowBg = isEven ? '#ffffff' : '#f8fafc';
-                          
-                          const prodFull = log.product_name_field || '';
-                          const displayProd = prodFull.includes(" - ") ? prodFull.split(" - ")[1] : prodFull;
-
-                          return (
-                            <tr key={idx} style={{ height: '40px', backgroundColor: rowBg }}>
-                              <td style={{ textAlign: 'center', border: '1px solid #cbd5e1', padding: '8px', fontSize: '0.85rem', color: '#475569' }}>{log.date}</td>
-                              <td style={{ border: '1px solid #cbd5e1', padding: '8px', fontSize: '0.85rem', fontWeight: 600, color: '#0f172a' }}>{log.customer_name}</td>
-                              <td style={{ border: '1px solid #cbd5e1', padding: '8px', fontSize: '0.85rem', color: '#334155' }}>{displayProd}</td>
-                              <td style={{ textAlign: 'center', fontWeight: 'bold', border: '1px solid #cbd5e1', padding: '8px', fontSize: '0.85rem', color: '#0f172a' }}>{log.batch_no}</td>
-                              <td style={{ textAlign: 'right', fontWeight: 'bold', border: '1px solid #cbd5e1', padding: '8px', fontSize: '0.85rem', color: '#16a34a' }}>{log.qty}</td>
-                              <td style={{ textAlign: 'center', border: '1px solid #cbd5e1', padding: '4px' }}>
-                                <span 
-                                  style={{
-                                    display: 'inline-block',
-                                    padding: '2px 8px',
-                                    borderRadius: '10px',
-                                    fontSize: '0.7rem',
-                                    fontWeight: 700,
-                                    textTransform: 'uppercase',
-                                    backgroundColor: log.qty_unit === 'kgs' ? '#e8f5e9' : '#e3f2fd',
-                                    color: log.qty_unit === 'kgs' ? '#2e7d32' : '#1565c0',
-                                  }}
-                                >
-                                  {log.qty_unit}
-                                </span>
-                              </td>
-                              <td style={{ border: '1px solid #cbd5e1', padding: '8px', fontSize: '0.85rem', color: '#475569' }}>{log.charged_by}</td>
-                            </tr>
-                          );
-                        })}
-                        {dpHistoryEndIdx < dpHistoryLogs.length && (
-                          <tr>
-                            <td colSpan={7} style={{ height: `${(dpHistoryLogs.length - dpHistoryEndIdx) * 40}px`, border: 0, padding: 0 }} />
-                          </tr>
-                        )}
-                      </>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
+      {(activeSubView === 'daily_production' || activeSubView === 'daily_production_history') && (
+        <DailyProductionView
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          loading={loading}
+          dpDate={dpDate}
+          setDpDate={setDpDate}
+          dpTotalKgs={dpTotalKgs}
+          dpTotalLtr={dpTotalLtr}
+          dpRows={dpRows}
+          loadDpDayEntries={loadDpDayEntries}
+          handleDpSaveAndExport={handleDpSaveAndExport}
+          updateDpRow={updateDpRow}
+          handleGridKeyDown={handleGridKeyDown}
+          dpHistoryFilters={dpHistoryFilters}
+          setDpHistoryFilters={setDpHistoryFilters}
+          handleDpHistorySearch={handleDpHistorySearch}
+          dpHistoryPage={dpHistoryPage}
+          dpHistoryTotalPages={dpHistoryTotalPages}
+          dpHistoryScrollRef={dpHistoryScrollRef}
+          onDpHistoryScroll={onDpHistoryScroll}
+          dpHistoryLogs={dpHistoryLogs}
+          dpHistoryStartIdx={dpHistoryStartIdx}
+          dpHistoryEndIdx={dpHistoryEndIdx}
+          exportDpHistoryToPdf={exportDpHistoryToPdf}
+          exportDpHistoryToExcel={exportDpHistoryToExcel}
+        />
       )}
 
       {/* ======================================================================
@@ -5971,8 +4724,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                   const isEditingPart = editingParticularsIdx === idx;
                   const { main, sub } = parseProductString(item.particulars || '');
 
-                  const formattedTotal = (parseFloat(item.total) || 0).toFixed(4);
-                  const formattedBalance = (parseFloat(item.balance) || 0).toFixed(4);
+                  const formattedTotal = (parseFloat(String(item.total)) || 0).toFixed(4);
+                  const formattedBalance = (parseFloat(String(item.balance)) || 0).toFixed(4);
 
                   const fgColKeys = ['particulars', 'batch_no', 'date', 'qty_in_kgs_ltr', 'production', 'dispatch', 'allotment', 'location', 'remarks'];
 
@@ -5987,7 +4740,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                     };
                   };
 
-                  const balNum = parseFloat(item.balance) || 0;
+                  const balNum = parseFloat(String(item.balance)) || 0;
 
                   return (
                     <tr key={idx} style={{ height: '46px', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
@@ -6220,7 +4973,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                       <td style={{ textAlign: 'center', border: '1px solid #cbd5e1', padding: '4px' }}>
                         {item.id ? (
                           <button 
-                            onClick={() => handleFgDeleteRow(item.id)} 
+                            onClick={() => handleFgDeleteRow(Number(item.id))} 
                             style={{ 
                               padding: '5px 8px', 
                               borderRadius: '6px', 
@@ -6253,11 +5006,11 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                   <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', letterSpacing: '0.05em', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>GRAND TOTAL</td>
                   <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', border: '1px solid #334155', borderTop: '2px solid #38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}></td>
                   <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', border: '1px solid #334155', borderTop: '2px solid #38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}></td>
-                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.qty > 0 ? fgGrandTotals.qty : fgList.reduce((sum, r) => sum + (parseFloat(r.qty_in_kgs_ltr) || 0), 0)).toFixed(4)}</td>
-                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.prod > 0 ? fgGrandTotals.prod : fgList.reduce((sum, r) => sum + (parseFloat(r.production) || 0), 0)).toFixed(4)}</td>
-                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#f1f5f9', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.total > 0 ? fgGrandTotals.total : fgList.reduce((sum, r) => sum + (parseFloat(r.total) || 0), 0)).toFixed(4)}</td>
-                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#c084fc', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.dispatch > 0 ? fgGrandTotals.dispatch : fgList.reduce((sum, r) => sum + (parseFloat(r.dispatch) || 0), 0)).toFixed(4)}</td>
-                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#4ade80', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.balance !== 0 ? fgGrandTotals.balance : fgList.reduce((sum, r) => sum + (parseFloat(r.balance) || 0), 0)).toFixed(4)}</td>
+                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.qty > 0 ? fgGrandTotals.qty : fgList.reduce((sum, r) => sum + (parseFloat(String(r.qty_in_kgs_ltr)) || 0), 0)).toFixed(4)}</td>
+                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.prod > 0 ? fgGrandTotals.prod : fgList.reduce((sum, r) => sum + (parseFloat(String(r.production)) || 0), 0)).toFixed(4)}</td>
+                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#f1f5f9', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.total > 0 ? fgGrandTotals.total : fgList.reduce((sum, r) => sum + (parseFloat(String(r.total)) || 0), 0)).toFixed(4)}</td>
+                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#c084fc', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.dispatch > 0 ? fgGrandTotals.dispatch : fgList.reduce((sum, r) => sum + (parseFloat(String(r.dispatch)) || 0), 0)).toFixed(4)}</td>
+                  <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', textAlign: 'right', padding: '8px 12px', border: '1px solid #334155', borderTop: '2px solid #38bdf8', color: '#4ade80', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}>{(fgGrandTotals.balance !== 0 ? fgGrandTotals.balance : fgList.reduce((sum, r) => sum + (parseFloat(String(r.balance)) || 0), 0)).toFixed(4)}</td>
                   <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', border: '1px solid #334155', borderTop: '2px solid #38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}></td>
                   <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', border: '1px solid #334155', borderTop: '2px solid #38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}></td>
                   <td style={{ position: 'sticky', bottom: 0, backgroundColor: '#0f172a', border: '1px solid #334155', borderTop: '2px solid #38bdf8', zIndex: 10, boxShadow: '0 -2px 4px rgba(0,0,0,0.2)' }}></td>
@@ -6508,8 +5261,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                   const isEditingPart = editingRmsParticularsIdx === idx;
                   const { main, sub } = parseProductString(item.particulars || '');
 
-                  const formattedTotal = (parseFloat(item.total) || 0).toFixed(4);
-                  const formattedBalance = (parseFloat(item.balance) || 0).toFixed(4);
+                  const formattedTotal = (parseFloat(String(item.total)) || 0).toFixed(4);
+                  const formattedBalance = (parseFloat(String(item.balance)) || 0).toFixed(4);
 
                   const rmsColKeys = ['particulars', 'batch_no', 'date', 'qty_in_kgs_ltr', 'production', 'dispatch', 'allotment', 'location', 'remarks'];
 
@@ -6661,7 +5414,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                         />
                       </td>
 
-                      <td style={{ textAlign: 'right', fontWeight: 'bold', color: parseFloat(item.balance) > 0 ? '#10b981' : '#ef4444', border: '1px solid #cbd5e1', padding: '8px 12px' }}>
+                      <td style={{ textAlign: 'right', fontWeight: 'bold', color: parseFloat(String(item.balance)) > 0 ? '#10b981' : '#ef4444', border: '1px solid #cbd5e1', padding: '8px 12px' }}>
                         {formattedBalance}
                       </td>
 
@@ -6745,7 +5498,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                       <td style={{ textAlign: 'center', border: '1px solid #cbd5e1', padding: '4px' }}>
                         {item.id ? (
                           <button 
-                            onClick={() => handleRmsDeleteRow(item.id)} 
+                            onClick={() => handleRmsDeleteRow(Number(item.id))} 
                             style={{ 
                               padding: '4px 8px', 
                               borderRadius: '4px', 
@@ -6777,11 +5530,11 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                   <td style={{ padding: '8px 12px', border: '1px solid #cbd5e1' }}>GRAND TOTAL</td>
                   <td style={{ border: '1px solid #cbd5e1' }}></td>
                   <td style={{ border: '1px solid #cbd5e1' }}></td>
-                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(r.qty_in_kgs_ltr) || 0), 0).toFixed(4)}</td>
-                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(r.production) || 0), 0).toFixed(4)}</td>
-                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(r.total) || 0), 0).toFixed(4)}</td>
-                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(r.dispatch) || 0), 0).toFixed(4)}</td>
-                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(r.balance) || 0), 0).toFixed(4)}</td>
+                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(String(r.qty_in_kgs_ltr)) || 0), 0).toFixed(4)}</td>
+                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(String(r.production)) || 0), 0).toFixed(4)}</td>
+                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(String(r.total)) || 0), 0).toFixed(4)}</td>
+                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(String(r.dispatch)) || 0), 0).toFixed(4)}</td>
+                  <td style={{ textAlign: 'right', padding: '8px 12px', border: '1px solid #cbd5e1' }}>{rmsList.reduce((sum, r) => sum + (parseFloat(String(r.balance)) || 0), 0).toFixed(4)}</td>
                   <td style={{ border: '1px solid #cbd5e1' }}></td>
                   <td style={{ border: '1px solid #cbd5e1' }}></td>
                   <td style={{ border: '1px solid #cbd5e1' }}></td>
@@ -6798,866 +5551,72 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
           MATERIAL REQUISITION FORM (mrq.py)
           ====================================================================== */}
       {activeSubView === 'material_requistion_form' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden' }}>
-          
-          {/* Master Toolbar */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '15px 20px',
-            borderBottom: '1px solid #cbd5e1',
-            backgroundColor: '#ffffff'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <FileText size={28} color="#0f172a" />
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '18px', fontWeight: 'bold', color: '#0f172a', lineHeight: '1.2' }}>Material Requisition</span>
-                <span style={{ fontSize: '11px', color: '#64748b' }}>Production Department</span>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-              <span style={{ fontSize: '16px', fontWeight: 'bold', color: '#334155' }}>
-                Total Qty: {mrqTotalQty.toFixed(2)}
-              </span>
-              <div style={{ height: '24px', width: '1px', backgroundColor: '#cbd5e1' }} />
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button
-                  onClick={handleMrqSave}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    backgroundColor: '#10b981',
-                    color: '#ffffff',
-                    padding: '8px 16px',
-                    borderRadius: '4px',
-                    fontWeight: 'bold',
-                    fontSize: '14px',
-                    border: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Save size={16} /> Save
-                </button>
-                <button
-                  onClick={handleMrqPrint}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    backgroundColor: '#3b82f6',
-                    color: '#ffffff',
-                    padding: '8px 16px',
-                    borderRadius: '4px',
-                    fontWeight: 'bold',
-                    fontSize: '14px',
-                    border: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Printer size={16} /> Print
-                </button>
-                <button
-                  onClick={handleMrqClear}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    backgroundColor: '#c2410c',
-                    color: '#ffffff',
-                    padding: '8px 16px',
-                    borderRadius: '4px',
-                    fontWeight: 'bold',
-                    fontSize: '14px',
-                    border: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <X size={16} /> Clear
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Grid Container */}
-          <div className="table-scroll-container" style={{ maxHeight: '600px', overflowX: 'auto', overflowY: 'auto', backgroundColor: '#f1f5f9', padding: '0px' }}>
-            <table style={{ minWidth: '2500px', borderCollapse: 'collapse', tableLayout: 'fixed', width: '2500px' }}>
-              <thead>
-                <tr style={{ height: '55px' }}>
-                  <th style={{ width: '100px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Sr. No.</th>
-                  <th style={{ width: '280px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Department</th>
-                  <th style={{ width: '190px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Date</th>
-                  <th style={{ width: '380px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Product / Material</th>
-                  <th style={{ width: '170px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Quantity</th>
-                  <th style={{ width: '190px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Expected Date</th>
-                  <th style={{ width: '330px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Remarks</th>
-                  <th style={{ width: '280px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Purpose of Indent</th>
-                  <th style={{ width: '210px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Indented By</th>
-                  <th style={{ width: '210px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Verified By</th>
-                  <th style={{ width: '210px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Approved By</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mrqRows.map((r, idx) => {
-                  const rowBg = idx % 2 !== 0 ? '#f8fafc' : '#ffffff';
-                  const getCellStyle = (colName: string) => {
-                    const isFocused = activeCell?.row === idx && activeCell?.col === colName && activeCell?.subview === 'mrq';
-                    return {
-                      border: isFocused ? '2px solid #3b82f6' : '1px solid #cbd5e1',
-                      padding: '0px',
-                      height: '50px',
-                      backgroundColor: isFocused ? '#e0f2fe' : rowBg,
-                      position: 'relative' as const
-                    };
-                  };
-
-                  const getInputProps = (colName: string, alignment: 'center' | 'left') => ({
-                    id: `mrq-input-${idx}-${colName}`,
-                    type: "text",
-                    className: "cell-input",
-                    style: {
-                      border: 'none',
-                      outline: 'none',
-                      width: '100%',
-                      height: '100%',
-                      background: 'transparent',
-                      textTransform: 'uppercase' as const,
-                      textAlign: alignment,
-                      padding: '10px',
-                      fontSize: '14px'
-                    },
-                    value: r[colName],
-                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => updateMrqRow(idx, colName, e.target.value.toUpperCase()),
-                    onFocus: () => setActiveCell({ row: idx, col: colName, subview: 'mrq' }),
-                    onBlur: () => setActiveCell(null)
-                  });
-
-                  return (
-                    <tr key={idx} style={{ height: '50px' }}>
-                      <td style={{
-                        textAlign: 'center',
-                        backgroundColor: rowBg,
-                        border: '1px solid #cbd5e1',
-                        fontWeight: 500,
-                        color: '#475569',
-                        fontSize: '13px'
-                      }}>
-                        {idx + 1}
-                      </td>
-                      <td style={getCellStyle('department')}>
-                        <input {...getInputProps('department', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 0, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="DEPT" />
-                      </td>
-                      <td style={getCellStyle('date')}>
-                        <input {...getInputProps('date', 'center')} onKeyDown={e => handleGridKeyDown(e, idx, 1, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="DD-MM-YYYY" />
-                      </td>
-                      <td style={getCellStyle('product_or_material')}>
-                        <input {...getInputProps('product_or_material', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 2, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="MATERIAL DETAILS" />
-                      </td>
-                      <td style={getCellStyle('quantity')}>
-                        <input {...getInputProps('quantity', 'center')} onKeyDown={e => handleGridKeyDown(e, idx, 3, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="0.00" />
-                      </td>
-                      <td style={getCellStyle('expected_date')}>
-                        <input {...getInputProps('expected_date', 'center')} onKeyDown={e => handleGridKeyDown(e, idx, 4, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="DD-MM-YYYY" />
-                      </td>
-                      <td style={getCellStyle('remarks')}>
-                        <input {...getInputProps('remarks', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 5, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="REMARKS" />
-                      </td>
-                      <td style={getCellStyle('purpose')}>
-                        <input {...getInputProps('purpose', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 6, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="REQUIRED FOR" />
-                      </td>
-                      <td style={getCellStyle('indented_by')}>
-                        <input {...getInputProps('indented_by', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 7, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="INDENTED BY" />
-                      </td>
-                      <td style={getCellStyle('verified_by')}>
-                        <input {...getInputProps('verified_by', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 8, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="VERIFIED BY" />
-                      </td>
-                      <td style={getCellStyle('approved_by')}>
-                        <input {...getInputProps('approved_by', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 9, ['department', 'date', 'product_or_material', 'quantity', 'expected_date', 'remarks', 'purpose', 'indented_by', 'verified_by', 'approved_by'], 30, 'mrq')} placeholder="APPROVED BY" />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <MrqView
+          mrqRows={mrqRows}
+          mrqTotalQty={mrqTotalQty}
+          loading={loading}
+          activeCell={activeCell}
+          setActiveCell={setActiveCell}
+          updateMrqRow={updateMrqRow}
+          handleGridKeyDown={handleGridKeyDown}
+          handleMrqSave={handleMrqSave}
+          handleMrqPrint={handleMrqPrint}
+          handleMrqClear={handleMrqClear}
+        />
       )}
 
       {/* ======================================================================
           REJECTED MATERIAL RECORD (rjm.py)
           ====================================================================== */}
       {activeSubView === 'rejected_material_record' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden' }}>
-          
-          {/* Master Toolbar */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '15px 20px',
-            borderBottom: '1px solid #cbd5e1',
-            backgroundColor: '#ffffff'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <ShieldAlert size={28} color="#0f172a" />
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '18px', fontWeight: 'bold', color: '#0f172a', lineHeight: '1.2' }}>Rejected Material</span>
-                <span style={{ fontSize: '11px', color: '#64748b' }}>Production Department</span>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-              <span style={{ fontSize: '16px', fontWeight: 'bold', color: '#334155' }}>
-                Total Kgs: {rjmTotalKgs.toFixed(2)} kg
-              </span>
-              <div style={{ height: '24px', width: '1px', backgroundColor: '#cbd5e1' }} />
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button
-                  onClick={handleRjmSave}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    backgroundColor: '#10b981',
-                    color: '#ffffff',
-                    padding: '8px 16px',
-                    borderRadius: '4px',
-                    fontWeight: 'bold',
-                    fontSize: '14px',
-                    border: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Save size={16} /> Save
-                </button>
-                <button
-                  onClick={handleRjmPrint}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    backgroundColor: '#3b82f6',
-                    color: '#ffffff',
-                    padding: '8px 16px',
-                    borderRadius: '4px',
-                    fontWeight: 'bold',
-                    fontSize: '14px',
-                    border: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Printer size={16} /> Print
-                </button>
-                <button
-                  onClick={handleRjmClear}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    backgroundColor: '#c2410c',
-                    color: '#ffffff',
-                    padding: '8px 16px',
-                    borderRadius: '4px',
-                    fontWeight: 'bold',
-                    fontSize: '14px',
-                    border: 'none',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <X size={16} /> Clear
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Grid Container */}
-          <div className="table-scroll-container" style={{ maxHeight: '600px', overflowX: 'auto', overflowY: 'auto', backgroundColor: '#f1f5f9', padding: '0px' }}>
-            <table style={{ minWidth: '1870px', borderCollapse: 'collapse', tableLayout: 'fixed', width: '1870px' }}>
-              <thead>
-                <tr style={{ height: '55px' }}>
-                  <th style={{ width: '100px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Sr. No.</th>
-                  <th style={{ width: '330px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Customer Name</th>
-                  <th style={{ width: '380px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Product Name</th>
-                  <th style={{ width: '210px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Return Material Date</th>
-                  <th style={{ width: '210px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Replacement Date</th>
-                  <th style={{ width: '180px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Kgs</th>
-                  <th style={{ width: '430px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '13px', textAlign: 'center', padding: '5px' }}>Remarks</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rjmRows.map((r, idx) => {
-                  const rowBg = idx % 2 !== 0 ? '#f8fafc' : '#ffffff';
-                  const getCellStyle = (colName: string) => {
-                    const isFocused = activeCell?.row === idx && activeCell?.col === colName && activeCell?.subview === 'rjm';
-                    return {
-                      border: isFocused ? '2px solid #3b82f6' : '1px solid #cbd5e1',
-                      padding: '0px',
-                      height: '50px',
-                      backgroundColor: isFocused ? '#e0f2fe' : rowBg,
-                      position: 'relative' as const
-                    };
-                  };
-
-                  const getInputProps = (colName: string, alignment: 'center' | 'left') => ({
-                    id: `rjm-input-${idx}-${colName}`,
-                    type: "text",
-                    className: "cell-input",
-                    style: {
-                      border: 'none',
-                      outline: 'none',
-                      width: '100%',
-                      height: '100%',
-                      background: 'transparent',
-                      textTransform: 'uppercase' as const,
-                      textAlign: alignment,
-                      padding: '10px',
-                      fontSize: '14px'
-                    },
-                    value: r[colName],
-                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => updateRjmRow(idx, colName, e.target.value.toUpperCase()),
-                    onFocus: () => setActiveCell({ row: idx, col: colName, subview: 'rjm' }),
-                    onBlur: () => setActiveCell(null)
-                  });
-
-                  return (
-                    <tr key={idx} style={{ height: '50px' }}>
-                      <td style={{
-                        textAlign: 'center',
-                        backgroundColor: rowBg,
-                        border: '1px solid #cbd5e1',
-                        fontWeight: 500,
-                        color: '#475569',
-                        fontSize: '13px'
-                      }}>
-                        {idx + 1}
-                      </td>
-                      <td style={getCellStyle('customer_name')}>
-                        <input {...getInputProps('customer_name', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 0, ['customer_name', 'product_name', 'return_date', 'replacement_date', 'kgs', 'remarks'], 20, 'rjm')} placeholder="CUSTOMER NAME" />
-                      </td>
-                      <td style={getCellStyle('product_name')}>
-                        <input {...getInputProps('product_name', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 1, ['customer_name', 'product_name', 'return_date', 'replacement_date', 'kgs', 'remarks'], 20, 'rjm')} placeholder="PRODUCT NAME" />
-                      </td>
-                      <td style={getCellStyle('return_date')}>
-                        <input {...getInputProps('return_date', 'center')} onKeyDown={e => handleGridKeyDown(e, idx, 2, ['customer_name', 'product_name', 'return_date', 'replacement_date', 'kgs', 'remarks'], 20, 'rjm')} placeholder="DD-MM-YYYY" />
-                      </td>
-                      <td style={getCellStyle('replacement_date')}>
-                        <input {...getInputProps('replacement_date', 'center')} onKeyDown={e => handleGridKeyDown(e, idx, 3, ['customer_name', 'product_name', 'return_date', 'replacement_date', 'kgs', 'remarks'], 20, 'rjm')} placeholder="DD-MM-YYYY" />
-                      </td>
-                      <td style={getCellStyle('kgs')}>
-                        <input {...getInputProps('kgs', 'center')} onKeyDown={e => handleGridKeyDown(e, idx, 4, ['customer_name', 'product_name', 'return_date', 'replacement_date', 'kgs', 'remarks'], 20, 'rjm')} placeholder="0.00" />
-                      </td>
-                      <td style={getCellStyle('remarks')}>
-                        <input {...getInputProps('remarks', 'left')} onKeyDown={e => handleGridKeyDown(e, idx, 5, ['customer_name', 'product_name', 'return_date', 'replacement_date', 'kgs', 'remarks'], 20, 'rjm')} placeholder="REMARKS" />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <RjmView
+          rjmRows={rjmRows}
+          rjmTotalKgs={rjmTotalKgs}
+          loading={loading}
+          activeCell={activeCell}
+          setActiveCell={setActiveCell}
+          updateRjmRow={updateRjmRow}
+          handleGridKeyDown={handleGridKeyDown}
+          handleRjmSave={handleRjmSave}
+          handleRjmPrint={handleRjmPrint}
+          handleRjmClear={handleRjmClear}
+        />
       )}
 
       {/* ======================================================================
-          LIVE PRODUCTION VIEW (live_production)
+          LIVE PRODUCTION & MONITOR VIEWS
           ====================================================================== */}
-      {activeSubView === 'live_production' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden' }}>
-          
-          {/* Master Toolbar */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '15px 20px',
-            borderBottom: '1px solid #cbd5e1',
-            backgroundColor: '#0f172a',
-            color: '#f8fafc'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Factory size={28} color="#f8fafc" />
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '18px', fontWeight: 'bold', color: '#f8fafc', lineHeight: '1.2' }}>Live Production</span>
-                <span style={{ fontSize: '11px', color: '#94a3b8' }}>Production Department</span>
-              </div>
-            </div>
-
-            {/* Totals Section */}
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '6px 16px', backgroundColor: '#d1fae5', borderRadius: '8px', border: '1px solid #10b981', minWidth: '100px' }}>
-                <span style={{ fontSize: '9px', color: '#475569', fontWeight: 600 }}>KILOGRAMS</span>
-                <span style={{ fontSize: '16px', fontWeight: 'bold', color: '#065f46' }}>{lpTotalKgs.toFixed(2)}</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '6px 16px', backgroundColor: '#e0f2fe', borderRadius: '8px', border: '1px solid #3b82f6', minWidth: '100px' }}>
-                <span style={{ fontSize: '9px', color: '#475569', fontWeight: 600 }}>LITERS</span>
-                <span style={{ fontSize: '16px', fontWeight: 'bold', color: '#1e40af' }}>{lpTotalLtrs.toFixed(2)}</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '6px 16px', backgroundColor: '#f1f5f9', borderRadius: '8px', border: '1px solid #cbd5e1', minWidth: '100px' }}>
-                <span style={{ fontSize: '9px', color: '#475569', fontWeight: 600 }}>TOTAL QTY</span>
-                <span style={{ fontSize: '16px', fontWeight: 'bold', color: '#1e293b' }}>{lpGrandTotal.toFixed(2)}</span>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <button
-                onClick={addLpRow}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#10b981',
-                  color: '#ffffff',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <PlusCircle size={16} /> Add Row
-              </button>
-              <button
-                onClick={deleteLpRow}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#ef4444',
-                  color: '#ffffff',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <Trash size={16} /> Delete
-              </button>
-              <button
-                onClick={() => saveLiveProductionState(true)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#3b82f6',
-                  color: '#ffffff',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <Save size={16} /> Save
-              </button>
-              <button
-                onClick={clearLpAll}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#f59e0b',
-                  color: '#ffffff',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <RefreshCw size={16} /> Clear
-              </button>
-
-              <div style={{ height: '24px', width: '1px', backgroundColor: 'rgba(255,255,255,0.2)', margin: '0 8px' }} />
-              
-              {/* Autosave Status */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: lpAutosaveColor }}>
-                <Info size={14} />
-                <span>{lpAutosaveStatus}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Table Container */}
-          <div className="table-scroll-container" style={{ maxHeight: '600px', overflowX: 'auto', overflowY: 'auto', backgroundColor: '#f1f5f9', padding: '0px' }}>
-            <table style={{ minWidth: '1530px', borderCollapse: 'collapse', tableLayout: 'fixed', width: '100%' }}>
-              <thead>
-                <tr style={{ height: '45px', borderBottom: '3px solid #3b82f6' }}>
-                  <th style={{ width: '160px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Customer</th>
-                  <th style={{ width: '250px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Product Name</th>
-                  <th style={{ width: '150px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Batch</th>
-                  <th style={{ width: '120px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Qty</th>
-                  <th style={{ width: '110px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Unit</th>
-                  <th style={{ width: '170px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>In Charge</th>
-                  <th style={{ width: '170px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Packaging</th>
-                  <th style={{ width: '105px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Prod</th>
-                  <th style={{ width: '105px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>QC</th>
-                  <th style={{ width: '105px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Filt</th>
-                  <th style={{ width: '105px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>FG</th>
-                </tr>
-              </thead>
-              <tbody>
-                {liveProdRows.filter(r => !r.is_hidden).map((row, idx) => {
-                  const rowBg = idx % 2 !== 0 ? '#f8fafc' : '#ffffff';
-                  
-                  const getCellStyle = (colName: string) => {
-                    const isFocused = activeCell?.row === idx && activeCell?.col === colName && activeCell?.subview === 'lp';
-                    return {
-                      border: isFocused ? '2px solid #3b82f6' : '1px solid #cbd5e1',
-                      padding: '0px',
-                      height: '55px',
-                      backgroundColor: isFocused ? '#e0f2fe' : rowBg,
-                      position: 'relative' as const
-                    };
-                  };
-
-                  const lpColKeys = ['customer_name', 'product_name', 'batch_no', 'balance_qty', 'charged_by'];
-
-                  const getInputProps = (colName: string, alignment: 'center' | 'left', colIndex: number) => ({
-                    id: `lp-input-${idx}-${colName}`,
-                    type: "text",
-                    className: "cell-input",
-                    style: {
-                      border: 'none',
-                      outline: 'none',
-                      width: '100%',
-                      height: '100%',
-                      background: 'transparent',
-                      textTransform: 'uppercase' as const,
-                      textAlign: alignment,
-                      padding: '10px',
-                      fontSize: '13px',
-                      fontWeight: 500
-                    },
-                    value: row[colName],
-                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => handleLpFieldChange(idx, colName, e.target.value.toUpperCase()),
-                    onFocus: () => setActiveCell({ row: idx, col: colName, subview: 'lp' }),
-                    onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
-                      setActiveCell(null);
-                      if (colName === 'product_name') {
-                        handleProductBlur(idx, e.target.value);
-                      } else {
-                        saveLiveProductionState(false);
-                      }
-                    },
-                    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => handleGridKeyDown(e, idx, colIndex, lpColKeys, liveProdRows.length, 'lp')
-                  });
-
-                  return (
-                    <tr key={idx} style={{ height: '55px' }}>
-                      <td style={getCellStyle('customer_name')}>
-                        <input {...getInputProps('customer_name', 'left', 0)} placeholder="Customer" />
-                      </td>
-                      <td style={getCellStyle('product_name')}>
-                        <input {...getInputProps('product_name', 'left', 1)} list={`lp-products-list-${idx}`} placeholder="Product Name" />
-                        <datalist id={`lp-products-list-${idx}`}>
-                          {masterProductList.map((item, pIdx) => {
-                            const displayVal = item.sub_product ? `${item.product} - ${item.sub_product}` : item.product;
-                            return <option key={pIdx} value={displayVal.toUpperCase()} />;
-                          })}
-                        </datalist>
-                      </td>
-                      <td style={getCellStyle('batch_no')}>
-                        <input {...getInputProps('batch_no', 'center', 2)} placeholder="Batch" />
-                      </td>
-                      <td style={getCellStyle('balance_qty')}>
-                        <input {...getInputProps('balance_qty', 'center', 3)} placeholder="Qty" />
-                      </td>
-                      
-                      {/* Unit select */}
-                      <td style={{ border: '1px solid #cbd5e1', padding: 0 }}>
-                        <select
-                          value={row.qty_unit}
-                          onChange={e => {
-                            handleLpFieldChange(idx, 'qty_unit', e.target.value);
-                            setTimeout(() => saveLiveProductionState(false), 50);
-                          }}
-                          className="cell-input"
-                          style={{
-                            border: 'none',
-                            outline: 'none',
-                            width: '100%',
-                            height: '100%',
-                            background: 'transparent',
-                            textAlign: 'center',
-                            fontWeight: '600',
-                            fontSize: '11px',
-                            textTransform: 'uppercase',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          <option value="kgs">KGS</option>
-                          <option value="ltr">LTR</option>
-                        </select>
-                      </td>
-
-                      <td style={getCellStyle('charged_by')}>
-                        <input {...getInputProps('charged_by', 'left', 4)} placeholder="In Charge" />
-                      </td>
-
-                      {/* Packaging Summary clickable button */}
-                      <td 
-                        onClick={() => handleOpenLpPkg(idx)}
-                        style={{
-                          border: '1px solid #3b82f6',
-                          backgroundColor: '#e0f2fe',
-                          cursor: 'pointer',
-                          padding: '6px 10px',
-                          fontSize: '11px',
-                          color: '#1e3a8a',
-                          fontWeight: '600',
-                          verticalAlign: 'middle',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'pre-line'
-                        }}
-                      >
-                        {row.packaging_entries && row.packaging_entries.length > 0 ? (
-                          row.packaging_entries.map((p: any) => `${p.packets} x ${p.size} ${p.unit}`).join('\n')
-                        ) : (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#3b82f6', justifyContent: 'center' }}>
-                            <Plus size={12} /> Add Pkg
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Status Badges */}
-                      {['production', 'qc', 'filteration', 'fg'].map((stage, sIdx) => {
-                        const statusVal = row[`${stage}_status`];
-                        const badgeStyle = getStatusBadgeStyle(statusVal);
-                        const badgeText = getStatusText(statusVal);
-                        return (
-                          <td key={sIdx} style={{ border: '1px solid #cbd5e1', padding: '4px', textAlign: 'center' }}>
-                            <button
-                              onClick={() => handleLpStatusClick(idx, stage as any)}
-                              style={{
-                                width: '100%',
-                                height: '100%',
-                                minHeight: '34px',
-                                border: 'none',
-                                borderRadius: '4px',
-                                fontSize: '10px',
-                                cursor: 'pointer',
-                                transition: 'all 0.2s',
-                                boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                                ...badgeStyle
-                              }}
-                            >
-                              {badgeText}
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================================
-          LIVE MONITOR VIEW (live_prod_view)
-          ====================================================================== */}
-      {activeSubView === 'live_prod_view' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden' }}>
-          
-          {/* Master Toolbar */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '15px 20px',
-            borderBottom: '1px solid #cbd5e1',
-            backgroundColor: '#0f172a',
-            color: '#f8fafc'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Eye size={28} color="#f8fafc" />
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '18px', fontWeight: 'bold', color: '#f8fafc', lineHeight: '1.2' }}>Live Production Monitor</span>
-                <span style={{ fontSize: '11px', color: '#94a3b8' }}>View Only mode</span>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <button
-                onClick={loadLiveProductionData}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#10b981',
-                  color: '#ffffff',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <RefreshCw size={16} /> Refresh
-              </button>
-              <button
-                onClick={exportLiveProdToExcel}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#3b82f6',
-                  color: '#ffffff',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <Table size={16} /> Excel Report
-              </button>
-              <button
-                onClick={exportLiveProdToPdf}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  backgroundColor: '#8b5cf6',
-                  color: '#ffffff',
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  fontSize: '13px',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <Printer size={16} /> PDF Print
-              </button>
-
-              <div style={{ height: '24px', width: '1px', backgroundColor: 'rgba(255,255,255,0.2)', margin: '0 8px' }} />
-              
-              {/* Refresh status */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: '#10b981' }}>
-                <CheckCircle2 size={14} />
-                <span>Refreshed at: {lpMonitorRefreshTime}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Table Container */}
-          <div className="table-scroll-container" style={{ maxHeight: '600px', overflowX: 'auto', overflowY: 'auto', backgroundColor: '#f1f5f9', padding: '0px' }}>
-            <table style={{ minWidth: '1530px', borderCollapse: 'collapse', tableLayout: 'fixed', width: '100%' }}>
-              <thead>
-                <tr style={{ height: '45px', borderBottom: '3px solid #10b981' }}>
-                  <th style={{ width: '160px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Customer</th>
-                  <th style={{ width: '250px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Product Name</th>
-                  <th style={{ width: '150px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Batch</th>
-                  <th style={{ width: '120px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Qty</th>
-                  <th style={{ width: '110px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Unit</th>
-                  <th style={{ width: '170px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>In Charge</th>
-                  <th style={{ width: '170px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Packaging</th>
-                  <th style={{ width: '105px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Prod</th>
-                  <th style={{ width: '105px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>QC</th>
-                  <th style={{ width: '105px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>Filt</th>
-                  <th style={{ width: '105px', backgroundColor: '#0f172a', color: '#ffffff', border: '1px solid #cbd5e1', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', padding: '5px' }}>FG</th>
-                </tr>
-              </thead>
-              <tbody>
-                {liveProdRows.filter(r => !r.is_hidden && r.product_name).map((row, idx) => {
-                  const rowBg = idx % 2 !== 0 ? '#f8fafc' : '#ffffff';
-                  
-                  return (
-                    <tr key={idx} style={{ height: '55px' }}>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '10px', fontSize: '13px', fontWeight: 600, color: '#1e293b', backgroundColor: rowBg }}>
-                        {row.customer_name}
-                      </td>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '10px', fontSize: '13px', fontWeight: 600, color: '#0f172a', backgroundColor: rowBg }}>
-                        {row.product_name}
-                      </td>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '10px', fontSize: '13px', fontWeight: 'bold', color: '#1e293b', textAlign: 'center', backgroundColor: rowBg }}>
-                        {row.batch_no}
-                      </td>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '10px', fontSize: '13px', fontWeight: 'bold', color: '#16a34a', textAlign: 'center', backgroundColor: rowBg }}>
-                        {row.balance_qty}
-                      </td>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '10px', fontSize: '11px', fontWeight: 'bold', color: '#334155', textAlign: 'center', backgroundColor: rowBg }}>
-                        {row.qty_unit.toUpperCase()}
-                      </td>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '10px', fontSize: '13px', color: '#475569', backgroundColor: rowBg }}>
-                        {row.charged_by}
-                      </td>
-
-                      {/* Packaging Summary clickable (read-only) */}
-                      <td 
-                        onClick={() => {
-                          if (row.packaging_entries && row.packaging_entries.length > 0) {
-                            setLpPkgActiveIdx(idx);
-                            setShowLpPkgModal(true);
-                          }
-                        }}
-                        style={{
-                          border: '1px solid #cbd5e1',
-                          backgroundColor: rowBg,
-                          cursor: row.packaging_entries && row.packaging_entries.length > 0 ? 'pointer' : 'default',
-                          padding: '6px 10px',
-                          fontSize: '11px',
-                          color: '#1e3a8a',
-                          fontWeight: '600',
-                          verticalAlign: 'middle',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'pre-line'
-                        }}
-                      >
-                        {row.packaging_entries && row.packaging_entries.length > 0 ? (
-                          row.packaging_entries.map((p: any) => `${p.packets} x ${p.size} ${p.unit}`).join('\n')
-                        ) : (
-                          <span style={{ color: '#94a3b8' }}>None</span>
-                        )}
-                      </td>
-
-                      {/* Read-only Status Badges */}
-                      {['production', 'qc', 'filteration', 'fg'].map((stage, sIdx) => {
-                        const statusVal = row[`${stage}_status`];
-                        const badgeStyle = getStatusBadgeStyle(statusVal);
-                        const badgeText = getStatusText(statusVal);
-                        return (
-                          <td key={sIdx} style={{ border: '1px solid #cbd5e1', padding: '4px', textAlign: 'center', backgroundColor: rowBg }}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                width: '100%',
-                                height: '34px',
-                                borderRadius: '4px',
-                                fontSize: '10px',
-                                ...badgeStyle
-                              }}
-                            >
-                              {badgeText}
-                            </div>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {(activeSubView === 'live_production' || activeSubView === 'live_prod_view') && (
+        <LiveProductionView
+          mode={activeSubView}
+          loading={loading}
+          liveProdRows={liveProdRows}
+          masterProductList={masterProductList}
+          activeCell={activeCell}
+          setActiveCell={setActiveCell}
+          lpTotalKgs={lpTotalKgs}
+          lpTotalLtrs={lpTotalLtrs}
+          lpGrandTotal={lpGrandTotal}
+          lpAutosaveStatus={lpAutosaveStatus}
+          lpAutosaveColor={lpAutosaveColor}
+          lpMonitorRefreshTime={lpMonitorRefreshTime}
+          addLpRow={addLpRow}
+          deleteLpRow={deleteLpRow}
+          saveLiveProductionState={saveLiveProductionState}
+          clearLpAll={clearLpAll}
+          handleLpFieldChange={handleLpFieldChange}
+          handleProductBlur={handleProductBlur}
+          handleGridKeyDown={handleGridKeyDown}
+          handleOpenLpPkg={handleOpenLpPkg}
+          handleLpStatusClick={handleLpStatusClick}
+          loadLiveProductionData={loadLiveProductionData}
+          exportLiveProdToExcel={exportLiveProdToExcel}
+          exportLiveProdToPdf={exportLiveProdToPdf}
+          onOpenMonitorPkg={(idx) => {
+            setLpPkgActiveIdx(idx);
+            setShowLpPkgModal(true);
+          }}
+        />
       )}
 
       {/* ======================================================================
@@ -7665,9 +5624,11 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
           ====================================================================== */}
       {activeSubView !== 'formulation_sheet' && 
        activeSubView !== 'dispatch_register' && 
+       activeSubView !== 'dispatch_history' && 
        activeSubView !== 'inward_register' && 
        activeSubView !== 'daily_production' && 
-       activeSubView !== 'warehouse_dept' && 
+       activeSubView !== 'daily_production_history' && 
+       activeSubView !== 'warehouse_dept' &&  
        activeSubView !== 'rm_stock' && 
        activeSubView !== 'material_requistion_form' && 
        activeSubView !== 'rejected_material_record' && 
@@ -7931,8 +5892,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
               {drRows[pkgActiveIdx].packaging_details.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '16px', color: 'var(--text-light)', fontStyle: 'italic', fontSize: '0.85rem' }}>No packages added.</div>
               ) : (
-                drRows[pkgActiveIdx].packaging_details.map((pkg: any, idx: number) => {
-                  const weight = parseFloat(pkg.size) * (parseInt(pkg.packets) || 0);
+                drRows[pkgActiveIdx].packaging_details.map((pkg: ProductionPackageEntry, idx: number) => {
+                  const weight = parseFloat(String(pkg.size)) * (parseInt(String(pkg.packets), 10) || 0);
                   return (
                     <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#e2e8f0', padding: '6px 12px', borderRadius: 'var(--radius-sm)', marginBottom: '6px' }}>
                       <span style={{ fontSize: '0.85rem', fontWeight: 500, color: '#0f172a' }}>
@@ -8287,7 +6248,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
               <button onClick={() => setShowAddProductDlg(false)} style={{ padding: '8px 16px', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff', cursor: 'pointer', fontWeight: 600, color: '#475569' }}>
                 Cancel
               </button>
-              <button onClick={confirmAddProduct} style={{ padding: '8px 16px', backgroundColor: '#10b981', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}>
+              <button onClick={confirmAddProduct} disabled={loading} style={{ padding: '8px 16px', backgroundColor: '#10b981', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: loading ? 'not-allowed' : 'pointer', fontWeight: 600, opacity: loading ? 0.65 : 1 }}>
                 Add Product
               </button>
             </div>
@@ -8346,7 +6307,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
               const row = liveProdRows[lpPkgActiveIdx];
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               const currentTotal = row.packaging_entries.reduce((sum: number, p: any) => sum + (parseFloat(p.size) * (parseInt(p.packets) || 0)), 0);
-              const remaining = row.balance_qty - currentTotal;
+              const availBal = numBal(row.balance_qty);
+              const remaining = availBal - currentTotal;
               return (
                 <div style={{ 
                   color: '#16a34a', 
@@ -8356,7 +6318,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                   borderBottom: '1px solid #cbd5e1',
                   paddingBottom: '8px'
                 }}>
-                  Available: {row.balance_qty.toFixed(2)} | Used: {currentTotal.toFixed(2)} | Remaining: {remaining.toFixed(2)}
+                  Available: {availBal.toFixed(2)} | Used: {currentTotal.toFixed(2)} | Remaining: {remaining.toFixed(2)}
                 </div>
               );
             })()}
@@ -8480,8 +6442,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
               {liveProdRows[lpPkgActiveIdx].packaging_entries.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '16px', color: '#64748b', fontStyle: 'italic', fontSize: '0.85rem' }}>No packages added.</div>
               ) : (
-                liveProdRows[lpPkgActiveIdx].packaging_entries.map((pkg: any, idx: number) => {
-                  const weight = parseFloat(pkg.size) * (parseInt(pkg.packets) || 0);
+                liveProdRows[lpPkgActiveIdx].packaging_entries.map((pkg: ProductionPackageEntry, idx: number) => {
+                  const weight = parseFloat(String(pkg.size)) * (parseInt(String(pkg.packets), 10) || 0);
                   return (
                     <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#e2e8f0', padding: '6px 12px', borderRadius: '8px', marginBottom: '6px' }}>
                       <span style={{ fontSize: '0.85rem', fontWeight: 500, color: '#0f172a' }}>
@@ -8531,18 +6493,21 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
               <button 
+                disabled={loading}
                 onClick={() => updateLpStatus('ok')} 
-                style={{ padding: '8px 16px', backgroundColor: '#10b981', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}
+                style={{ padding: '8px 16px', backgroundColor: '#10b981', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1, fontWeight: 600 }}
               >
                 ✓ OK
               </button>
               <button 
+                disabled={loading}
                 onClick={() => updateLpStatus('not_ok')} 
-                style={{ padding: '8px 16px', backgroundColor: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}
+                style={{ padding: '8px 16px', backgroundColor: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1, fontWeight: 600 }}
               >
                 ✗ NOT OK
               </button>
               <button 
+                disabled={loading}
                 onClick={() => setShowLpStatusModal(false)} 
                 style={{ padding: '8px 16px', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff', cursor: 'pointer', fontWeight: 600, color: '#475569' }}
               >
@@ -8573,6 +6538,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
               ) : (
                 <>
                   <button 
+                    disabled={lpDestLoading}
                     onClick={() => runConsolidation('rm')} 
                     style={{ 
                       padding: '10px 20px', 
@@ -8580,7 +6546,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                       color: '#ffffff', 
                       border: 'none', 
                       borderRadius: '8px', 
-                      cursor: 'pointer', 
+                      cursor: lpDestLoading ? 'not-allowed' : 'pointer', 
+                      opacity: lpDestLoading ? 0.6 : 1,
                       fontWeight: 600,
                       display: 'flex',
                       alignItems: 'center',
@@ -8590,6 +6557,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                     <Plus size={16} /> RM Stock
                   </button>
                   <button 
+                    disabled={lpDestLoading}
                     onClick={() => runConsolidation('fg')} 
                     style={{ 
                       padding: '10px 20px', 
@@ -8597,7 +6565,8 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                       color: '#ffffff', 
                       border: 'none', 
                       borderRadius: '8px', 
-                      cursor: 'pointer', 
+                      cursor: lpDestLoading ? 'not-allowed' : 'pointer', 
+                      opacity: lpDestLoading ? 0.6 : 1,
                       fontWeight: 600,
                       display: 'flex',
                       alignItems: 'center',
@@ -8607,6 +6576,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
                     <Check size={16} /> Finish Good
                   </button>
                   <button 
+                    disabled={lpDestLoading}
                     onClick={() => setShowLpDestModal(false)} 
                     style={{ padding: '10px 16px', border: '1px solid #cbd5e1', borderRadius: '8px', backgroundColor: '#ffffff', cursor: 'pointer', fontWeight: 600, color: '#475569' }}
                   >
@@ -8628,10 +6598,10 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
               This will permanently delete all Finished Goods warehouse ledger entries currently on screen from the database. Are you sure you want to proceed?
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-              <button onClick={() => setShowFgClearConfirm(false)} className="btn-secondary" style={{ padding: '8px 16px', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff', cursor: 'pointer', fontWeight: 600, color: '#475569' }}>
+              <button disabled={loading} onClick={() => setShowFgClearConfirm(false)} className="btn-secondary" style={{ padding: '8px 16px', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff', cursor: 'pointer', fontWeight: 600, color: '#475569' }}>
                 Cancel
               </button>
-              <button onClick={confirmFgClear} className="btn-danger" style={{ padding: '8px 16px', backgroundColor: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}>
+              <button disabled={loading} onClick={confirmFgClear} className="btn-danger" style={{ padding: '8px 16px', backgroundColor: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1, fontWeight: 600 }}>
                 Delete All
               </button>
             </div>
@@ -8648,10 +6618,10 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
               This will permanently delete all Raw Material Stock ledger entries currently on screen from the database. Are you sure you want to proceed?
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-              <button onClick={() => setShowRmsClearConfirm(false)} className="btn-secondary" style={{ padding: '8px 16px', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff', cursor: 'pointer', fontWeight: 600, color: '#475569' }}>
+              <button disabled={loading} onClick={() => setShowRmsClearConfirm(false)} className="btn-secondary" style={{ padding: '8px 16px', border: '1px solid #cbd5e1', borderRadius: '6px', backgroundColor: '#ffffff', cursor: 'pointer', fontWeight: 600, color: '#475569' }}>
                 Cancel
               </button>
-              <button onClick={confirmRmsClear} className="btn-danger" style={{ padding: '8px 16px', backgroundColor: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600 }}>
+              <button disabled={loading} onClick={confirmRmsClear} className="btn-danger" style={{ padding: '8px 16px', backgroundColor: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '6px', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1, fontWeight: 600 }}>
                 Delete All
               </button>
             </div>
@@ -8682,7 +6652,7 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
           background-color: var(--bg-card-hover);
         }
       `}</style>
-
+      {confirmModalElement}
     </div>
   );
 };

@@ -35,14 +35,13 @@ export const App: React.FC = () => {
     return params.get('view') || 'welcome';
   });
   const [sidebarMini, setSidebarMini] = useState(false);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme] = useState<'light' | 'dark'>('light');
 
   const [activeRoles, setActiveRoles] = useState<string[]>(() => {
     const r = sessionStorage.getItem('user_roles');
     return r ? r.split(',').map(s => s.trim().toLowerCase()).filter(Boolean) : [];
   });
 
-  const currentUsername = (sessionStorage.getItem('username') || '').trim().toLowerCase();
   const cachedIsAdmin = sessionStorage.getItem('is_admin') === 'true';
   const isMasterAdmin = sessionStorage.getItem('product_name') === 'System Admin';
   const isAdmin = isMasterAdmin || cachedIsAdmin || activeRoles.includes('admin') || activeRoles.includes('all');
@@ -60,6 +59,23 @@ export const App: React.FC = () => {
       setToast(null);
     }, 4000);
   }, []);
+  const refreshAvailableProducts = React.useCallback(async (showNotification = false) => {
+    setRefreshingProducts(true);
+    try {
+      const [success, data] = await AuthAPI.getAccessibleProducts();
+      if (success && typeof data !== 'string' && data && Array.isArray(data.products)) {
+        setAvailableProducts(data.products);
+        sessionStorage.setItem('available_products', JSON.stringify(data.products));
+        if (showNotification) {
+          showToast(`Synced ${data.products.length} product workspaces.`, 'info');
+        }
+      }
+    } catch (err) {
+      console.error('Failed to refresh accessible products:', err);
+    } finally {
+      setRefreshingProducts(false);
+    }
+  }, [showToast]);
   const lastSessionVerifyTimeRef = React.useRef<number>(0);
 
   // Subscribe to global toast events
@@ -125,7 +141,6 @@ export const App: React.FC = () => {
   // Initialize theme and verify active cached session
   useEffect(() => {
     // 1. Theme Configuration (Forced Light Mode)
-    setTheme('light');
     document.documentElement.setAttribute('data-theme', 'light');
     document.documentElement.className = 'light';
 
@@ -257,26 +272,6 @@ export const App: React.FC = () => {
     window.history.pushState({}, '', url.toString());
   };
 
-
-
-  const refreshAvailableProducts = async (showNotification = false) => {
-    setRefreshingProducts(true);
-    try {
-      const [success, data] = await AuthAPI.getAccessibleProducts();
-      if (success && typeof data !== 'string' && data && Array.isArray(data.products)) {
-        setAvailableProducts(data.products);
-        sessionStorage.setItem('available_products', JSON.stringify(data.products));
-        if (showNotification) {
-          showToast(`Synced ${data.products.length} product workspaces.`, 'info');
-        }
-      }
-    } catch (err) {
-      console.error('Failed to refresh accessible products:', err);
-    } finally {
-      setRefreshingProducts(false);
-    }
-  };
-
   // Listen for background product updates from anywhere in the app
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -289,10 +284,13 @@ export const App: React.FC = () => {
 
   // Dynamically refresh accessible products whenever visiting the Dashboard (welcome)
   useEffect(() => {
-    if (isAuthenticated && currentView === 'welcome') {
-      refreshAvailableProducts();
-    }
-  }, [currentView, isAuthenticated]);
+    if (!isAuthenticated || currentView !== 'welcome') return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void refreshAvailableProducts();
+    });
+    return () => { cancelled = true; };
+  }, [currentView, isAuthenticated, refreshAvailableProducts]);
 
   const handleLogout = () => {
     AuthAPI.logout();
@@ -307,7 +305,7 @@ export const App: React.FC = () => {
     setIsAuthenticated(true);
     const raw = sessionStorage.getItem('available_products');
     if (raw) {
-      try { setAvailableProducts(JSON.parse(raw)); } catch {}
+      try { setAvailableProducts(JSON.parse(raw)); } catch { /* ignore malformed cache */ }
     }
     refreshAvailableProducts();
     const cachedView = sessionStorage.getItem('active_view');

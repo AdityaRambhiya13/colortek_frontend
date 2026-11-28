@@ -2,8 +2,19 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Bell, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import { NotificationsAPI } from '../../../services/api';
 
+interface CmsNotificationItem {
+  id?: number | string;
+  title?: string;
+  message?: string;
+  type?: string;
+  notification_type?: string;
+  seen?: boolean;
+  created_at?: string;
+  timestamp?: string;
+}
+
 export const CmsNotifications: React.FC = () => {
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<CmsNotificationItem[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const notificationsRef = useRef<HTMLDivElement>(null);
@@ -36,9 +47,28 @@ export const CmsNotifications: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 45000);
-    return () => clearInterval(interval);
+    let cancelled = false;
+    const loadNotifications = async () => {
+      const [success, data] = await NotificationsAPI.getNotifications();
+      if (!cancelled && success && Array.isArray(data)) {
+        setNotifications(data);
+        const unseen = data.filter((notif: CmsNotificationItem) => !notif.seen).length;
+        setUnreadCount(unseen);
+      }
+    };
+    void loadNotifications();
+    const interval = setInterval(() => {
+      void loadNotifications();
+    }, 45000);
+    const handleRefresh = () => {
+      void loadNotifications();
+    };
+    window.addEventListener('refresh-notifications', handleRefresh);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('refresh-notifications', handleRefresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -133,11 +163,11 @@ export const CmsNotifications: React.FC = () => {
               notifications.map((notif) => (
                 <div 
                   key={notif.id}
-                  className={`notification-card ${getTypeClass(notif.notification_type)} ${notif.seen ? 'seen' : 'unread'}`}
+                  className={`notification-card ${getTypeClass(notif.notification_type || notif.type || '')} ${notif.seen ? 'seen' : 'unread'}`}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      {renderNotificationIcon(notif.notification_type)}
+                      {renderNotificationIcon(notif.notification_type || notif.type || '')}
                       <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#1e293b' }}>
                         {notif.title}
                       </span>
@@ -155,7 +185,7 @@ export const CmsNotifications: React.FC = () => {
                     {notif.message}
                   </p>
                   <span style={{ fontSize: '0.65rem', color: '#94a3b8', alignSelf: 'flex-end', marginTop: '2px' }}>
-                    {new Date(notif.timestamp).toLocaleString()}
+                    {(notif.timestamp || notif.created_at) ? new Date(notif.timestamp || notif.created_at || '').toLocaleString() : ''}
                   </span>
                 </div>
               ))

@@ -2,7 +2,7 @@ import React from 'react';
 import { AlertTriangle, Building } from 'lucide-react';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const parseDuplicateDetails = (data: any) => {
+const parseDuplicateDetails = (data: any) => {
   if (!data) return null;
   const isLab = data.product_name_field !== undefined || data.type === 'lab';
   

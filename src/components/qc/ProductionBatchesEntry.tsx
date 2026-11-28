@@ -23,6 +23,7 @@ import {
   ProductMasterAPI,
   LiveProductionAPI,
 } from '../../services/api';
+import { useConfirmModal } from '../ConfirmModal';
 import {
   type Qc3BatchRow,
   type Qc3ColumnKey,
@@ -145,6 +146,7 @@ const ProductionBatchesEntryInner: React.FC<ProductionBatchesEntryProps & { draf
   productName,
   onShowToast,
 }) => {
+  const { askConfirm, confirmModalElement } = useConfirmModal();
   const [activeTab, setActiveTab] = useState<'entry' | 'history'>(() =>
     activeSubView === 'past_production_batches' ? 'history' : 'entry'
   );
@@ -698,10 +700,19 @@ const ProductionBatchesEntryInner: React.FC<ProductionBatchesEntryProps & { draf
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleLoadHistoricalQc3 = (item: any) => {
+  const handleLoadHistoricalQc3 = async (item: any) => {
     if (!item) {
       onShowToast('Could not load details for this record.', 'error');
       return;
+    }
+    if (hasUnsavedChanges) {
+      const confirmed = await askConfirm({
+        title: 'Overwrite Unsaved Changes?',
+        message: 'You have unsaved changes in the entry sheet. Loading this historical record will overwrite them. Continue?',
+        confirmText: 'Overwrite Sheet',
+        variant: 'warning',
+      });
+      if (!confirmed) return;
     }
     const mapped: Qc3BatchRow = {
       date: item.date_time ? item.date_time.split(' ')[0] : formatTodayDDMMYYYY(),
@@ -2686,6 +2697,7 @@ const ProductionBatchesEntryInner: React.FC<ProductionBatchesEntryProps & { draf
           box-shadow: inset 0 0 0 2px #059669;
         }
       `}</style>
+      {confirmModalElement}
     </div>
   );
 };

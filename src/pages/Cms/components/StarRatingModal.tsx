@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Star } from 'lucide-react';
 
 interface StarRatingModalProps {
@@ -21,13 +21,14 @@ export const StarRatingModal: React.FC<StarRatingModalProps> = ({
   onClose
 }) => {
   const [okRatingInput, setOkRatingInput] = useState(initialOkRating);
-
-  // Sync state if initial value changes when modal opens
-  useEffect(() => {
+  const [prevSyncKey, setPrevSyncKey] = useState(`${isOpen}:${initialOkRating}`);
+  const currentSyncKey = `${isOpen}:${initialOkRating}`;
+  if (currentSyncKey !== prevSyncKey) {
+    setPrevSyncKey(currentSyncKey);
     if (isOpen) {
       setOkRatingInput(initialOkRating);
     }
-  }, [isOpen, initialOkRating]);
+  }
 
   if (!isOpen) return null;
 

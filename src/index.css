@@ -33,6 +33,8 @@
   --color-warning-light: #fef3c7;
   --color-error: #ef4444;
   --color-error-light: #fee2e2;
+  --color-danger: var(--color-error);
+  --color-danger-light: var(--color-error-light);
   
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -67,6 +69,21 @@
   border-color: var(--border-hover);
 }
 
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin,
+.spin-loader,
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
 
 * {
   margin: 0;

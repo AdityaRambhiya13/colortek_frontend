@@ -4,12 +4,14 @@ import {
   Copy, Terminal, Layers, Search, X, Pencil, Check
 } from 'lucide-react';
 import { DatabaseAPI } from '../services/api';
+import { useConfirmModal } from '../components/ConfirmModal';
 
 interface DatabaseManagementProps {
   onShowToast: (msg: string, type: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
 export const DatabaseManagement: React.FC<DatabaseManagementProps> = ({ onShowToast }) => {
+  const { askConfirm, confirmModalElement } = useConfirmModal();
   const [loading, setLoading] = useState(false);
   const [existingProducts, setExistingProducts] = useState<string[]>([]);
   const [customProductName, setCustomProductName] = useState('');
@@ -48,8 +50,14 @@ export const DatabaseManagement: React.FC<DatabaseManagementProps> = ({ onShowTo
   };
 
   useEffect(() => {
-    logMessage('System database console interface active.');
-    loadExistingProducts();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        logMessage('System database console interface active.');
+        void loadExistingProducts();
+      }
+    });
+    return () => { cancelled = true; };
   }, []);
 
   const handleCreateProduct = async (productName: string) => {
@@ -122,9 +130,13 @@ export const DatabaseManagement: React.FC<DatabaseManagementProps> = ({ onShowTo
   };
 
   const handleDeleteProduct = async (productName: string) => {
-    if (!window.confirm(`🔥 CRITICAL ACTION REQUIRED 🔥\n\nAre you absolutely sure you want to delete the product scope "${productName}"?\nThis will PERMANENTLY ERASE all formulation records, QC approvals, dispatch ledgers, and local filesystem folders for this product!\n\nTHIS ACTION CANNOT BE UNDONE.`)) {
-      return;
-    }
+    const confirmed = await askConfirm({
+      title: 'Delete Product Partition',
+      message: `Are you absolutely sure you want to delete the product scope "${productName}"?\nThis will permanently erase all formulation records, QC approvals, dispatch ledgers, and local filesystem folders for this product.\n\nThis action cannot be undone.`,
+      confirmText: 'Permanently Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
 
     logMessage(`[DELETE] Starting total deletion for: "${productName}"`);
     setLoading(true);
@@ -323,8 +335,13 @@ export const DatabaseManagement: React.FC<DatabaseManagementProps> = ({ onShowTo
                           </button>
                           <button 
                             onClick={() => {
-                              navigator.clipboard.writeText(product);
-                              onShowToast(`Copied "${product}" to clipboard.`, 'info');
+                              if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(product)
+                                  .then(() => onShowToast(`Copied "${product}" to clipboard.`, 'info'))
+                                  .catch(() => onShowToast('Failed to copy to clipboard.', 'warning'));
+                              } else {
+                                onShowToast('Clipboard API unavailable in this browser context.', 'warning');
+                              }
                             }}
                             className="btn-secondary"
                             style={{ border: 'none', backgroundColor: 'var(--border-light)', padding: '6px' }}
@@ -390,7 +407,7 @@ export const DatabaseManagement: React.FC<DatabaseManagementProps> = ({ onShowTo
           <div ref={terminalEndRef} />
         </div>
       </div>
-
+      {confirmModalElement}
     </div>
   );
 };

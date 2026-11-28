@@ -5,12 +5,72 @@ import {
 } from 'lucide-react';
 import { API_BASE_URL } from '../../services/api';
 
+interface ComplaintMaterialItem {
+  material?: string;
+  raw_material?: string;
+  item?: string;
+  qty?: string | number;
+}
+
+interface ComplaintTestItem {
+  method?: string;
+  standard?: string;
+  result?: string;
+}
+
+interface CustomerFormulationItem {
+  rm?: string;
+  batchNo?: string;
+  qty?: string | number;
+}
+
+interface ResolvedComplaintDetail {
+  customer_name?: string;
+  product_name?: string;
+  complaint?: string;
+  observation?: string;
+  raw_materials?: ComplaintMaterialItem[];
+  test_results?: ComplaintTestItem[];
+}
+
+interface LabComplaintItem {
+  batch_no?: string;
+  product_name?: string;
+  customer_name?: string;
+}
+
+interface LabComplaintDetail {
+  product_name?: string;
+  customer_name?: string;
+  complaint?: string;
+  observation?: string;
+  customer_formulation?: CustomerFormulationItem[];
+  images?: string[];
+  image_references?: string[];
+}
+
+export interface ComplaintLogRecord {
+  id?: number | string;
+  batch_no?: string;
+  product_name?: string;
+  customer_name?: string;
+  status?: string;
+  complaint?: string;
+  complaint_text?: string;
+  observation?: string;
+  observation_text?: string;
+  created_at?: string;
+  raw_materials?: unknown;
+  test_results?: unknown;
+  [key: string]: unknown;
+}
+
 // ============================================================================
 // 1. RESOLVED COMPLAINT MODAL
 // ============================================================================
 interface ResolvedComplaintModalProps {
   selectedResolvedBatch: string | null;
-  resolvedDetails: any;
+  resolvedDetails: ResolvedComplaintDetail | null;
   loadingResolvedDetail: boolean;
   onClose: () => void;
 }
@@ -56,20 +116,20 @@ export const ResolvedComplaintModal: React.FC<ResolvedComplaintModalProps> = ({
                 <p style={{ fontSize: '0.85rem', margin: 0, whiteSpace: 'pre-wrap' }}>{resolvedDetails.observation}</p>
               </div>
             )}
-            {resolvedDetails.raw_materials?.length > 0 && (
+            {resolvedDetails.raw_materials && resolvedDetails.raw_materials.length > 0 && (
               <div style={{ border: '1px solid var(--border-light)', borderRadius: '8px', padding: '12px' }}>
                 <strong style={{ fontSize: '0.8rem', display: 'block', marginBottom: '6px' }}>Raw Materials:</strong>
-                {resolvedDetails.raw_materials.map((item: any, i: number) => (
+                {resolvedDetails.raw_materials.map((item: ComplaintMaterialItem, i: number) => (
                   <div key={i} style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', paddingLeft: '8px' }}>
                     – {item.material || item.raw_material || item.item}: {item.qty}
                   </div>
                 ))}
               </div>
             )}
-            {resolvedDetails.test_results?.length > 0 && (
+            {resolvedDetails.test_results && resolvedDetails.test_results.length > 0 && (
               <div style={{ border: '1px solid var(--border-light)', borderRadius: '8px', padding: '12px' }}>
                 <strong style={{ fontSize: '0.8rem', display: 'block', marginBottom: '6px' }}>Test Results:</strong>
-                {resolvedDetails.test_results.map((item: any, i: number) => (
+                {resolvedDetails.test_results.map((item: ComplaintTestItem, i: number) => (
                   <div key={i} style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', paddingLeft: '8px' }}>
                     – {item.method}: {item.result}
                   </div>
@@ -118,8 +178,8 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
 // 3. LAB COMPLAINT DETAILS MODAL
 // ============================================================================
 interface LabComplaintDetailsModalProps {
-  selectedLabComplaint: any;
-  labComplaintDetails: any;
+  selectedLabComplaint: LabComplaintItem | null;
+  labComplaintDetails: LabComplaintDetail | null;
   loadingLabDetail: boolean;
   showModalImages: boolean;
   setShowModalImages: React.Dispatch<React.SetStateAction<boolean>>;
@@ -183,7 +243,7 @@ export const LabComplaintDetailsModal: React.FC<LabComplaintDetailsModalProps> =
               <p style={{ fontSize: '0.9rem', margin: 0, color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-wrap' }}>{labComplaintDetails.observation || 'No remarks.'}</p>
             </div>
 
-            {labComplaintDetails.customer_formulation && labComplaintDetails.customer_formulation.length > 0 && labComplaintDetails.customer_formulation.some((r: any) => r.rm || r.batchNo || r.qty) && (
+            {labComplaintDetails.customer_formulation && labComplaintDetails.customer_formulation.length > 0 && labComplaintDetails.customer_formulation.some((r: CustomerFormulationItem) => r.rm || r.batchNo || r.qty) && (
               <div style={{ marginBottom: '20px' }}>
                 <strong style={{ fontSize: '0.95rem', fontWeight: 700, color: '#10b981', display: 'block', marginBottom: '6px' }}>Customer Formulation</strong>
                 <div style={{ border: '1px solid #cbd5e1', borderRadius: '6px', overflow: 'hidden', backgroundColor: '#ffffff', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
@@ -197,7 +257,7 @@ export const LabComplaintDetailsModal: React.FC<LabComplaintDetailsModalProps> =
                       </tr>
                     </thead>
                     <tbody>
-                      {labComplaintDetails.customer_formulation.map((row: any, idx: number) => {
+                      {labComplaintDetails.customer_formulation.map((row: CustomerFormulationItem, idx: number) => {
                         if (!row.rm && !row.batchNo && !row.qty) return null;
                         return (
                           <tr key={idx} style={{ backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff' }}>
@@ -289,8 +349,8 @@ export const LabComplaintDetailsModal: React.FC<LabComplaintDetailsModalProps> =
 // ============================================================================
 interface ComplaintLogsModalProps {
   showLogsModal: boolean;
-  selectedLogDetail: any;
-  setSelectedLogDetail: React.Dispatch<React.SetStateAction<any>>;
+  selectedLogDetail: ComplaintLogRecord | null;
+  setSelectedLogDetail: React.Dispatch<React.SetStateAction<ComplaintLogRecord | null>>;
   onClose: () => void;
   isEditingLog: boolean;
   setIsEditingLog: React.Dispatch<React.SetStateAction<boolean>>;
@@ -307,8 +367,8 @@ interface ComplaintLogsModalProps {
   setEditObservationText: (v: string) => void;
   updatingLog: boolean;
   onUpdateLog: () => void;
-  startEditLog: (log: any) => void;
-  handleDeleteLog: (log: any) => void;
+  startEditLog: (log: ComplaintLogRecord) => void;
+  handleDeleteLog: (log: ComplaintLogRecord) => void;
   logsSearchTerm: string;
   setLogsSearchTerm: (v: string) => void;
   logsDateFilter: string;
@@ -316,8 +376,8 @@ interface ComplaintLogsModalProps {
   onSearchLogs: () => void;
   onClearLogsFilters: () => void;
   loadingLogs: boolean;
-  logsList: any[];
-  parseJsonField: (val: any, type: 'rm' | 'tests') => string;
+  logsList: ComplaintLogRecord[];
+  parseJsonField: (val: unknown, type: 'rm' | 'tests') => string;
 }
 
 export const ComplaintLogsModal: React.FC<ComplaintLogsModalProps> = ({

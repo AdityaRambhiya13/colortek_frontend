@@ -2,6 +2,69 @@ import React from 'react';
 import { Upload, X, Save, Beaker, History } from 'lucide-react';
 import { CustomerFormulationTable } from './CustomerFormulationTable';
 
+export interface BatchReferenceData {
+  production_sheet_data?: {
+    batch_size?: string | number;
+    date?: string;
+    batch_no?: string;
+    product?: string;
+    customer?: string;
+    ref_no?: string;
+    batch_started?: string;
+    batch_started_at?: string;
+    batch_completed?: string;
+    batch_completed_on?: string;
+    raw_materials?: Array<{
+      item?: string;
+      raw_material?: string;
+      material?: string;
+      qty1?: string | number;
+      qty?: string | number;
+      qty2?: string | number;
+      mrno?: string;
+      mr_no?: string;
+      mr?: string;
+      inputtime?: string;
+      chargedby?: string;
+    }>;
+    qa_material?: string;
+    material?: string;
+    qa_status?: string;
+    filtered_by?: string;
+    weighted_by?: string;
+    sample_given?: string;
+    machine_no?: string;
+    checked_by?: string;
+    qa_final_status?: string;
+    status?: string;
+    filter_no?: string;
+    packing_material?: string;
+    density?: string | number;
+    viscosity?: string | number;
+    tested_by?: string;
+    solid?: string | number;
+    qty_packed?: string | number;
+    'qty._packed'?: string | number;
+    tank_cleaning?: string;
+    tank_cleaning_check?: string;
+    formulation?: string;
+    tare_weight?: string | number;
+    gross_weight?: string | number;
+    net_weight?: string | number;
+    packed_by?: string;
+    signature_approval?: string;
+    signature_of_formula_approval?: string;
+    signature_check?: string;
+    signature_of_formula_check?: string;
+  };
+  master_test_results?: Array<{
+    method?: string;
+    standard?: string;
+    result?: string;
+  }>;
+  [key: string]: unknown;
+}
+
 export interface ComplaintRegistrationFormProps {
   productNameUi: string;
   setProductNameUi: (v: string) => void;
@@ -26,7 +89,7 @@ export interface ComplaintRegistrationFormProps {
   handleMoveToLab: () => void;
   openLogsModal: () => void;
   foundProductDb: string;
-  batchRefData: any;
+  batchRefData: BatchReferenceData | null;
   handleBatchSearch: () => void;
   bypassMasterCheck: boolean;
   setBypassMasterCheck: (v: boolean) => void;
@@ -395,7 +458,7 @@ export const ComplaintRegistrationForm: React.FC<ComplaintRegistrationFormProps>
                   </tr>
                 </thead>
                 <tbody>
-                  {(batchRefData.master_test_results || []).map((test: any, idx: number) => (
+                  {(batchRefData.master_test_results || []).map((test, idx: number) => (
                     <tr key={idx} style={{ borderBottom: '1px solid var(--border-light)' }}>
                       <td style={{ padding: '8px 10px', fontWeight: 600 }}>{test.method || '-'}</td>
                       <td style={{ padding: '8px 10px', color: 'var(--text-secondary)' }}>{test.standard || '-'}</td>

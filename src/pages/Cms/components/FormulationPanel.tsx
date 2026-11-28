@@ -1,7 +1,44 @@
 import React from 'react';
-import { Settings, ShieldCheck, Trash2, Camera, Upload, RefreshCw, Star } from 'lucide-react';
+import { Star } from 'lucide-react';
 import { DuplicateOverlay } from './DuplicateOverlay';
 import { ComplaintRepairBpbsPanel } from './ComplaintRepairBpbsPanel';
+
+export interface PanelFormFields {
+  refNo: string;
+  batchNo: string;
+  product: string;
+  rmLot: string;
+  rmName: string;
+  testDate: string;
+  reportDate: string;
+  formulaDate: string;
+}
+
+export interface PanelInventoryRow {
+  sr: string;
+  mr: string;
+  material: string;
+  qty: string;
+  solid?: string;
+  solid_qty?: string;
+  selected?: boolean;
+}
+
+export interface PanelTestRow {
+  method: string;
+  standard: string;
+  result: string;
+  selected?: boolean;
+  isDefault?: boolean;
+}
+
+export interface DuplicateMatchRecord {
+  batch_no?: string;
+  similarity?: number;
+  product?: string;
+  product_name?: string;
+  [key: string]: unknown;
+}
 
 export interface FormulationPanelProps {
   side: 'left' | 'right';
@@ -9,14 +46,14 @@ export interface FormulationPanelProps {
   isLab: boolean;
   loading: boolean;
   isComplaintMode?: boolean;
-  bpbsData?: any;
+  bpbsData?: Record<string, unknown> | null;
 
-  form: any;
-  setForm: (form: any) => void;
-  rows: any[];
-  setRows: (rows: any[]) => void;
-  testRows: any[];
-  setTestRows: (rows: any[]) => void;
+  form: PanelFormFields;
+  setForm: (form: PanelFormFields) => void;
+  rows: PanelInventoryRow[];
+  setRows: (rows: PanelInventoryRow[]) => void;
+  testRows: PanelTestRow[];
+  setTestRows: (rows: PanelTestRow[]) => void;
   remarks: string;
   setRemarks: (r: string) => void;
 
@@ -25,8 +62,8 @@ export interface FormulationPanelProps {
   approvedBy?: string;
   setApprovedBy?: (s: string) => void;
 
-  duplicateMatches: any[];
-  duplicateDetails: any;
+  duplicateMatches: DuplicateMatchRecord[];
+  duplicateDetails: Record<string, unknown> | null;
   selectedDuplicateBatchNo: string | null;
 
   filterType: string;
@@ -40,14 +77,14 @@ export interface FormulationPanelProps {
   handleOCRUpload: (side: 'left' | 'right', useCamera: boolean) => void;
   handleFilterMatches: (side: 'left' | 'right', filterType: string) => void;
   openStarModal: (batchNo: string, isStarred: boolean, currentOkRating: string) => void;
-  calculateTotalSolidQty: (rows: any[]) => string;
-  calculateFormulationSolidity: (rows: any[], totalWeight: number) => string;
-  calculateTotalWeight: (rows: any[]) => string;
-  handleHeaderFieldKeyDown: (e: any, side: 'left' | 'right', field: string) => void;
-  handleCellKeyDown: (e: any, side: 'left' | 'right', rIdx: number, field: any) => void;
+  calculateTotalSolidQty: (rows: PanelInventoryRow[]) => string;
+  calculateFormulationSolidity: (rows: PanelInventoryRow[], totalWeight: number) => string;
+  calculateTotalWeight: (rows: PanelInventoryRow[]) => string;
+  handleHeaderFieldKeyDown: (e: React.KeyboardEvent<HTMLInputElement>, side: 'left' | 'right', field: string) => void;
+  handleCellKeyDown: (e: React.KeyboardEvent<HTMLInputElement>, side: 'left' | 'right', rIdx: number, field: 'mr' | 'mat' | 'qty' | 'solid') => void;
   handleAddTestRow: (side: 'left' | 'right') => void;
   handleDeleteSelectedTests: (side: 'left' | 'right') => void;
-  handleTestCellKeyDown: (e: any, side: 'left' | 'right', tIdx: number, field: any) => void;
+  handleTestCellKeyDown: (e: React.KeyboardEvent<HTMLInputElement>, side: 'left' | 'right', tIdx: number, field: 'method' | 'standard' | 'result') => void;
   handleSaveMaster: (side: 'left' | 'right') => void;
   handleRmApproval: (side: 'left' | 'right', status: 'OK' | 'Not OK') => void;
   handleExitComplaintMode?: () => void;
@@ -58,7 +95,7 @@ export interface FormulationPanelProps {
 }
 
 export const FormulationPanel: React.FC<FormulationPanelProps> = ({
-  side, activeSubView, isLab, loading, isComplaintMode, bpbsData,
+  side, activeSubView, loading, isComplaintMode, bpbsData,
   form, setForm, rows, setRows, testRows, setTestRows, remarks, setRemarks,
   status, setStatus, approvedBy, setApprovedBy,
   duplicateMatches, duplicateDetails, selectedDuplicateBatchNo,
@@ -79,7 +116,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                 selectedBatchNo={selectedDuplicateBatchNo}
                 fetchDuplicateDetails={fetchDuplicateDetails}
                 handleDismiss={() => handleDismissDuplicateOverlay(side)}
-                handleLoadToSide={(target) => handleLoadDuplicateToSide(target, 'right', selectedDuplicateBatchNo)}
+                handleLoadToSide={(target) => handleLoadDuplicateToSide(target, side === 'left' ? 'right' : 'left', selectedDuplicateBatchNo)}
               />
               {isComplaintMode && bpbsData ? (
                 <ComplaintRepairBpbsPanel bpbsData={bpbsData} onExit={handleExitComplaintMode!} />
@@ -197,7 +234,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                   )}
 
                   {/* Formulations Grid Table */}
-                  <div id="left-material-container" className="table-scroll-container" style={{ height: '308px', overflowY: 'auto', marginBottom: '4px', border: '1px solid #cbd5e1', flexShrink: 0 }}>
+                  <div id={`${side}-material-container`} className="table-scroll-container" style={{ height: '308px', overflowY: 'auto', marginBottom: '4px', border: '1px solid #cbd5e1', flexShrink: 0 }}>
                     <table className="table-locked-header">
                       <thead>
                         <tr>
@@ -301,7 +338,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                                 <>
                                   <td>
                                     <input 
-                                      id={`left-solid-${idx}`}
+                                      id={`${side}-solid-${idx}`}
                                       type="text" 
                                       className="cell-input" 
                                       style={{ textAlign: 'center' }}
@@ -403,7 +440,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                     </div>
                   )}
 
-                  <div id="left-test-container" className="table-scroll-container" style={{ height: '308px', overflowY: 'auto', marginBottom: '4px', border: '1px solid #cbd5e1', flexShrink: 0 }}>
+                  <div id={`${side}-test-container`} className="table-scroll-container" style={{ height: '308px', overflowY: 'auto', marginBottom: '4px', border: '1px solid #cbd5e1', flexShrink: 0 }}>
                     <table className="table-locked-header">
                       <thead>
                         <tr>
@@ -437,12 +474,12 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                             </td>
                             <td>
                               <input 
-                                id={`left-test-method-${idx}`}
+                                id={`${side}-test-method-${idx}`}
                                 type="text" 
                                 className="cell-input" 
                                 value={t.method} 
                                 readOnly={!!t.isDefault}
-                                style={!!t.isDefault ? { backgroundColor: 'var(--bg-app)', cursor: 'not-allowed', opacity: 0.85 } : {}}
+                                style={t.isDefault ? { backgroundColor: 'var(--bg-app)', cursor: 'not-allowed', opacity: 0.85 } : {}}
                                 onChange={e => {
                                   const updated = [...testRows];
                                   updated[idx].method = e.target.value;
@@ -453,12 +490,12 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                             </td>
                             <td>
                               <input 
-                                id={`left-test-standard-${idx}`}
+                                id={`${side}-test-standard-${idx}`}
                                 type="text" 
                                 className="cell-input" 
                                 value={t.standard} 
                                 readOnly={!!t.isDefault}
-                                style={!!t.isDefault ? { backgroundColor: 'var(--bg-app)', cursor: 'not-allowed', opacity: 0.85 } : {}}
+                                style={t.isDefault ? { backgroundColor: 'var(--bg-app)', cursor: 'not-allowed', opacity: 0.85 } : {}}
                                 onChange={e => {
                                   const updated = [...testRows];
                                   updated[idx].standard = e.target.value;
@@ -469,7 +506,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                             </td>
                             <td>
                               <input 
-                                id={`left-test-result-${idx}`}
+                                id={`${side}-test-result-${idx}`}
                                 type="text" 
                                 className="cell-input" 
                                 value={t.result} 
@@ -492,7 +529,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                     <div className="form-input-container" style={{ width: '100%' }}>
                       <span className="form-label">Remarks</span>
                       <textarea 
-                        id="left-remarks"
+                        id={`${side}-remarks`}
                         className="field-input" 
                         value={remarks} 
                         onChange={e => setRemarks(e.target.value)} 

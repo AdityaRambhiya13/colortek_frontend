@@ -1,45 +1,52 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  ShieldAlert, Search, RefreshCw, AlertTriangle, Plus, Trash2, CheckCircle2,
-  Image, Upload, History, FileText, ChevronLeft, ChevronRight, Check, Play,
-  ArrowRight, X, ZoomIn, ArrowLeft, Beaker, Wrench, Package, Edit3, Save
-} from 'lucide-react';
-import {
   ComplaintsAPI, ComplaintRegistrationAPI, ComplaintLabAPI, RepairedFormulationsAPI,
-  ComplaintResolutionAPI, API_BASE_URL, NotificationsAPI
+  ComplaintResolutionAPI, NotificationsAPI
 } from '../services/api';
-import { CustomerFormulationTable } from '../components/complaints/CustomerFormulationTable';
-import { ComplaintRegistrationForm } from '../components/complaints/ComplaintRegistrationForm';
+import { ComplaintRegistrationForm, type BatchReferenceData } from '../components/complaints/ComplaintRegistrationForm';
 import {
   ResolvedComplaintModal,
   ImageLightboxModal,
   LabComplaintDetailsModal,
-  ComplaintLogsModal
+  ComplaintLogsModal,
+  type ComplaintLogRecord
 } from '../components/complaints/ComplaintModals';
 import {
   LabComplaintsBoard,
   RepairedFormulationsBoard,
-  ResolvedComplaintsBoard
+  ResolvedComplaintsBoard,
+  type ComplaintBoardBatch,
+  type RepairedTrialRecord
 } from '../components/complaints/ComplaintSubviews';
+import { useConfirmModal } from '../components/ConfirmModal';
+
+interface LabComplaintDetailData {
+  product_name?: string;
+  customer_name?: string;
+  complaint?: string;
+  observation?: string;
+  customer_formulation?: Array<{ rm?: string; batchNo?: string; qty?: string | number }>;
+  full_bpbs_data?: { raw_materials?: Array<Record<string, unknown>> };
+  test_results?: Array<{ method?: string; result?: string }>;
+  images?: string[];
+  image_references?: string[];
+  [key: string]: unknown;
+}
+
+interface ResolvedComplaintDetailData {
+  customer_name?: string;
+  product_name?: string;
+  complaint?: string;
+  observation?: string;
+  raw_materials?: Array<{ material?: string; raw_material?: string; item?: string; qty?: string | number }>;
+  test_results?: Array<{ method?: string; standard?: string; result?: string }>;
+}
 
 interface ComplaintsMainProps {
   activeSubView: string;
   onShowToast: (msg: string, type: 'success' | 'error' | 'warning' | 'info') => void;
   onChangeView: (view: string) => void;
 }
-
-const DARK_HEADER: React.CSSProperties = {
-  backgroundColor: '#0f172a',
-  color: '#f8fafc',
-  padding: '0 24px',
-  height: '72px',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  flexShrink: 0,
-  borderTopLeftRadius: '12px',
-  borderTopRightRadius: '12px'
-};
 
 const PAGE_SIZE = 20;
 
@@ -49,6 +56,7 @@ const normalizeBatchNo = (val: string): string => {
 };
 
 export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, onShowToast, onChangeView }) => {
+  const { askConfirm, confirmModalElement } = useConfirmModal();
   const currentProduct = sessionStorage.getItem('product_name') || '';
 
   // --------------------------------------------------------------------------
@@ -61,8 +69,8 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
   const [complaintDetails, setComplaintDetails] = useState('');
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
-  const [loadingBatch, setLoadingBatch] = useState(false);
-  const [batchRefData, setBatchRefData] = useState<any | null>(null);
+  const [, setLoadingBatch] = useState(false);
+  const [batchRefData, setBatchRefData] = useState<BatchReferenceData | null>(null);
   const [foundProductDb, setFoundProductDb] = useState('');
   const [saving, setSaving] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -75,9 +83,9 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [logsSearchTerm, setLogsSearchTerm] = useState('');
   const [logsDateFilter, setLogsDateFilter] = useState('');
-  const [logsList, setLogsList] = useState<any[]>([]);
+  const [logsList, setLogsList] = useState<ComplaintLogRecord[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
-  const [selectedLogDetail, setSelectedLogDetail] = useState<any | null>(null);
+  const [selectedLogDetail, setSelectedLogDetail] = useState<ComplaintLogRecord | null>(null);
 
   // Edit log mode states
   const [isEditingLog, setIsEditingLog] = useState(false);
@@ -95,11 +103,11 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
   // --------------------------------------------------------------------------
   // STATE — LAB COMPLAINTS BOARD
   // --------------------------------------------------------------------------
-  const [labBatches, setLabBatches] = useState<any[]>([]);
+  const [labBatches, setLabBatches] = useState<ComplaintBoardBatch[]>([]);
   const [loadingLab, setLoadingLab] = useState(false);
   const [labSearchTerm, setLabSearchTerm] = useState('');
-  const [selectedLabComplaint, setSelectedLabComplaint] = useState<any | null>(null);
-  const [labComplaintDetails, setLabComplaintDetails] = useState<any | null>(null);
+  const [selectedLabComplaint, setSelectedLabComplaint] = useState<ComplaintBoardBatch | null>(null);
+  const [labComplaintDetails, setLabComplaintDetails] = useState<LabComplaintDetailData | null>(null);
   const [loadingLabDetail, setLoadingLabDetail] = useState(false);
   const [solving, setSolving] = useState(false);
   const [showModalImages, setShowModalImages] = useState(false);
@@ -109,13 +117,13 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
   // --------------------------------------------------------------------------
   // STATE — REPAIRED FORMULATIONS
   // --------------------------------------------------------------------------
-  const [repairedBatches, setRepairedBatches] = useState<any[]>([]);
+  const [repairedBatches, setRepairedBatches] = useState<ComplaintBoardBatch[]>([]);
   const [loadingRepaired, setLoadingRepaired] = useState(false);
   const [repairedSearchTerm, setRepairedSearchTerm] = useState('');
   const [repairedCurrentPage, setRepairedCurrentPage] = useState(1);
   const [repairedPageInput, setRepairedPageInput] = useState('1');
-  const [selectedRepairedBatch, setSelectedRepairedBatch] = useState<any | null>(null);
-  const [trialsList, setTrialsList] = useState<any[]>([]);
+  const [selectedRepairedBatch, setSelectedRepairedBatch] = useState<ComplaintBoardBatch | null>(null);
+  const [trialsList, setTrialsList] = useState<RepairedTrialRecord[]>([]);
   const [loadingTrials, setLoadingTrials] = useState(false);
   const [activeTrialIdx, setActiveTrialIdx] = useState(0);
   const [repairedViewMode, setRepairedViewMode] = useState<'list' | 'trials'>('list');
@@ -129,37 +137,10 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
   const [resolvedCurrentPage, setResolvedCurrentPage] = useState(1);
   const [resolvedPageInput, setResolvedPageInput] = useState('1');
   const [selectedResolvedBatch, setSelectedResolvedBatch] = useState<string | null>(null);
-  const [resolvedDetails, setResolvedDetails] = useState<any | null>(null);
+  const [resolvedDetails, setResolvedDetails] = useState<ResolvedComplaintDetailData | null>(null);
   const [loadingResolvedDetail, setLoadingResolvedDetail] = useState(false);
 
-  // --------------------------------------------------------------------------
-  // ON MOUNT
-  // --------------------------------------------------------------------------
-  useEffect(() => {
-    if (activeSubView === 'complaints_lab') loadLabComplaints();
-    else if (activeSubView === 'repaired_formulations') loadRepairedFormulations();
-    else if (activeSubView === 'resolved_complaints') loadResolvedComplaints();
-  }, [activeSubView]);
-
-  // Debounced Batch Search for Complaint Registration
   const lastSearchedBatchNo = useRef('');
-  useEffect(() => {
-    if (bypassMasterCheck) return;
-    const trimmed = batchNo.trim();
-    if (!trimmed) {
-      setBatchRefData(null);
-      setFoundProductDb('');
-      lastSearchedBatchNo.current = '';
-      return;
-    }
-    if (trimmed === lastSearchedBatchNo.current) return;
-
-    const timer = setTimeout(() => {
-      lastSearchedBatchNo.current = trimmed;
-      handleBatchSearch();
-    }, 800); // 800ms debounce
-    return () => clearTimeout(timer);
-  }, [batchNo, bypassMasterCheck]);
 
   // --------------------------------------------------------------------------
   // REGISTRATION FUNCTIONS
@@ -174,7 +155,11 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
 
   const removeImage = (idx: number) => {
     setImageFiles(prev => prev.filter((_, i) => i !== idx));
-    setImagePreviews(prev => prev.filter((_, i) => i !== idx));
+    setImagePreviews(prev => {
+      const target = prev[idx];
+      if (target) URL.revokeObjectURL(target);
+      return prev.filter((_, i) => i !== idx);
+    });
   };
 
   const handleBatchSearch = async () => {
@@ -198,10 +183,17 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     }
   };
 
-  const clearRegistrationForm = () => {
-    if (window.confirm('Are you sure you want to clear the form?')) {
+  const clearRegistrationForm = async () => {
+    const confirmed = await askConfirm({
+      title: 'Clear Complaint Form',
+      message: 'Are you sure you want to clear the form?',
+      confirmText: 'Clear Form',
+      variant: 'warning',
+    });
+    if (confirmed) {
       setProductNameUi(''); setCustomerName(''); setBatchNo('');
       setInitialObservation(''); setComplaintDetails('');
+      imagePreviews.forEach(p => URL.revokeObjectURL(p));
       setImageFiles([]); setImagePreviews([]);
       setBatchRefData(null); setFoundProductDb('');
       setCustomerFormulation(Array(10).fill({ rm: '', batchNo: '', qty: '' }));
@@ -247,10 +239,10 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
       } else {
         onShowToast(`Failed to register: ${data}`, 'error');
       }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      onShowToast(`Failed to save complaint: ${err.message || err}`, 'error');
+      const errMsg = err instanceof Error ? err.message : String(err);
+      onShowToast(`Failed to save complaint: ${errMsg}`, 'error');
     } finally {
       setSaving(false);
     }
@@ -279,16 +271,17 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
         // Clear form fields after successfully pushing to the lab
         setProductNameUi(''); setCustomerName(''); setBatchNo('');
         setInitialObservation(''); setComplaintDetails('');
+        imagePreviews.forEach(p => URL.revokeObjectURL(p));
         setImageFiles([]); setImagePreviews([]);
         setBatchRefData(null); setFoundProductDb('');
         setCustomerFormulation(Array(10).fill({ rm: '', batchNo: '', qty: '' }));
       } else {
         onShowToast(`Move to Lab failed: ${data}`, 'error');
       }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      onShowToast(`Failed to move batch to lab: ${err.message || err}`, 'error');
+      const errMsg = err instanceof Error ? err.message : String(err);
+      onShowToast(`Failed to move batch to lab: ${errMsg}`, 'error');
     } finally {
       setMoving(false);
     }
@@ -319,14 +312,13 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     if (success && typeof data !== 'string') setLogsList(data.records || []);
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const startEditLog = (log: any) => {
-    setEditCustomerName(log.customer_name || '');
-    setEditProductName(log.product_name || '');
-    setEditBatchNo(log.batch_no || '');
-    setEditStatus(log.status || 'Open');
-    setEditComplaintText(log.complaint_text || '');
-    setEditObservationText(log.observation_text || '');
+  const startEditLog = (log: ComplaintLogRecord) => {
+    setEditCustomerName(String(log.customer_name || ''));
+    setEditProductName(String(log.product_name || ''));
+    setEditBatchNo(String(log.batch_no || ''));
+    setEditStatus(String(log.status || 'Open'));
+    setEditComplaintText(String(log.complaint_text || ''));
+    setEditObservationText(String(log.observation_text || ''));
     setIsEditingLog(true);
   };
 
@@ -338,8 +330,8 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     }
     setUpdatingLog(true);
     const [success, result] = await ComplaintsAPI.updateEntry(
-      selectedLogDetail.product_name,
-      selectedLogDetail.id,
+      String(selectedLogDetail.product_name || ''),
+      Number(selectedLogDetail.id),
       {
         customer_name: editCustomerName.trim(),
         batch_no: editBatchNo.trim(),
@@ -368,11 +360,16 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     }
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleDeleteLog = async (log: any) => {
-    if (!window.confirm(`Are you sure you want to delete complaint #${log.id} for batch '${log.batch_no}'?`)) return;
+  const handleDeleteLog = async (log: ComplaintLogRecord) => {
+    const confirmed = await askConfirm({
+      title: 'Delete Complaint',
+      message: `Are you sure you want to delete complaint #${log.id} for batch '${log.batch_no}'?`,
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     
-    const [success, result] = await ComplaintsAPI.deleteEntry(log.product_name, log.id);
+    const [success, result] = await ComplaintsAPI.deleteEntry(String(log.product_name || ''), Number(log.id));
     if (success) {
       onShowToast(result.message || 'Complaint deleted successfully.', 'success');
       setSelectedLogDetail(null);
@@ -384,23 +381,25 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     }
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const parseJsonField = (field: any, type: 'rm' | 'tests') => {
+  const parseJsonField = (field: unknown, type: 'rm' | 'tests') => {
     if (!field) return 'No details available.';
     try {
       const d = typeof field === 'string' ? JSON.parse(field) : field;
       if (type === 'rm') {
-        const list = d.raw_materials || d;
+        const obj = d as { raw_materials?: unknown };
+        const list = obj?.raw_materials || d;
         if (!Array.isArray(list)) return 'Invalid format.';
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return list.map((item: any, idx: number) => {
+        return list.map((item: unknown, idx: number) => {
           if (typeof item === 'string') return `${idx + 1}) ${item}`;
-          return `${idx + 1}) ${item.item || item.raw_material || item.material || 'N/A'} - Qty: ${item.qty1 || item.qty || '-'}`;
+          const rec = (item || {}) as Record<string, unknown>;
+          return `${idx + 1}) ${rec.item || rec.raw_material || rec.material || 'N/A'} - Qty: ${rec.qty1 || rec.qty || '-'}`;
         }).join('\n');
       } else {
         if (!Array.isArray(d)) return 'Invalid format.';
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return d.map((t: any) => `${t.method || 'Unknown'}: ${t.standard || 'N/A'} | Result: ${t.result || 'N/A'}`).join('\n');
+        return d.map((t: unknown) => {
+          const rec = (t || {}) as Record<string, unknown>;
+          return `${rec.method || 'Unknown'}: ${rec.standard || 'N/A'} | Result: ${rec.result || 'N/A'}`;
+        }).join('\n');
       }
     } catch { return 'Error parsing data.'; }
   };
@@ -417,18 +416,23 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     } else { onShowToast(`Failed to load lab complaints: ${data}`, 'error'); }
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleOpenLabDetail = async (batch: any) => {
+  const handleOpenLabDetail = async (batch: ComplaintBoardBatch) => {
     setSelectedLabComplaint(batch); setLoadingLabDetail(true); setLabComplaintDetails(null);
     const [success, data] = await ComplaintLabAPI.getRepairData(batch.product_name, batch.batch_no);
     setLoadingLabDetail(false);
-    if (success && typeof data !== 'string') setLabComplaintDetails(data);
+    if (success && typeof data !== 'string') setLabComplaintDetails(data as LabComplaintDetailData);
     else onShowToast(`Failed to load complaint details: ${data}`, 'error');
   };
 
   const handleSolveComplaint = async () => {
     if (!selectedLabComplaint) return;
-    if (!window.confirm(`Mark batch '${selectedLabComplaint.batch_no}' as solved?`)) return;
+    const confirmed = await askConfirm({
+      title: 'Resolve Complaint',
+      message: `Mark batch '${selectedLabComplaint.batch_no}' as solved?`,
+      confirmText: 'Mark Solved',
+      variant: 'info',
+    });
+    if (!confirmed) return;
     setSolving(true);
     try {
       const [success, data] = await ComplaintLabAPI.solveComplaint(selectedLabComplaint.product_name, selectedLabComplaint.batch_no);
@@ -446,10 +450,10 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
       } else { 
         onShowToast(`Failed to resolve: ${data}`, 'error'); 
       }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      onShowToast(`Failed to solve complaint: ${err.message || err}`, 'error');
+      const errMsg = err instanceof Error ? err.message : String(err);
+      onShowToast(`Failed to solve complaint: ${errMsg}`, 'error');
     } finally {
       setSolving(false);
     }
@@ -459,13 +463,11 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     if (!selectedLabComplaint || !labComplaintDetails) return;
     const cmsDataToLoad = {
       form_fields: { 'BATCH NO': selectedLabComplaint.batch_no, 'PRODUCT NAME': labComplaintDetails.product_name || 'N/A' },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      inventory: (labComplaintDetails.full_bpbs_data?.raw_materials || []).map((item: any, i: number) => ({
+      inventory: (labComplaintDetails.full_bpbs_data?.raw_materials || []).map((item: Record<string, unknown>, i: number) => ({
         sr_no: String(i + 1), mr_no: item.mrno || item.mr_no || item.mr || '',
         raw_material: item.item || item.raw_material || item.material || '', qty: String(item.qty1 || item.qty || '')
       })),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      tests: (labComplaintDetails.test_results || []).map((item: any) => ({
+      tests: (labComplaintDetails.test_results || []).map((item) => ({
         method: item.method || '', standard: '', result: item.result || ''
       })),
       remarks: `Complaint: ${labComplaintDetails.complaint || ''}\n\nObservation: ${labComplaintDetails.observation || ''}`,
@@ -505,8 +507,7 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     } else { onShowToast(`Failed to load repaired formulations: ${data}`, 'error'); }
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const handleSelectRepairedBatch = async (batch: any) => {
+  const handleSelectRepairedBatch = async (batch: ComplaintBoardBatch) => {
     setSelectedRepairedBatch(batch); setLoadingTrials(true); setTrialsList([]); setActiveTrialIdx(0);
     const [success, data] = await RepairedFormulationsAPI.getTrialsForBatch(batch.product_name, batch.batch_no);
     setLoadingTrials(false);
@@ -525,19 +526,21 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     if (!modDetails) return { repairedBatchNo, remarks };
     if (modDetails.includes('Batch:')) {
       try {
-        const afterBatch = modDetails.split('Batch:', 2)[1];
+        const batchIdx = modDetails.indexOf('Batch:');
+        const afterBatch = modDetails.slice(batchIdx + 'Batch:'.length);
         if (afterBatch.includes('|')) {
-          const parts = afterBatch.split('|', 2);
-          repairedBatchNo = parts[0].trim();
-          remarks = parts[1].trim();
+          const pipeIdx = afterBatch.indexOf('|');
+          repairedBatchNo = afterBatch.slice(0, pipeIdx).trim();
+          remarks = afterBatch.slice(pipeIdx + 1).trim();
         } else {
           repairedBatchNo = afterBatch.trim();
         }
       } catch { repairedBatchNo = modDetails; }
     } else if (modDetails.includes(':')) {
       try {
-        const parts = modDetails.split(':', 2);
-        if (parts.length > 1) { repairedBatchNo = parts[1].trim(); }
+        const colonIdx = modDetails.indexOf(':');
+        const rest = modDetails.slice(colonIdx + 1).trim();
+        if (rest) { repairedBatchNo = rest; }
       } catch { repairedBatchNo = modDetails; }
     } else if (modDetails.length < 30) {
       repairedBatchNo = modDetails;
@@ -561,9 +564,47 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
     setSelectedResolvedBatch(batchNo); setLoadingResolvedDetail(true); setResolvedDetails(null);
     const [success, data] = await ComplaintResolutionAPI.getResolvedDetails(batchNo);
     setLoadingResolvedDetail(false);
-    if (success && typeof data !== 'string') setResolvedDetails(data);
+    if (success && typeof data !== 'string') setResolvedDetails(data as ResolvedComplaintDetailData);
     else onShowToast(`Failed to load details for ${batchNo}: ${data}`, 'error');
   };
+
+  // --------------------------------------------------------------------------
+  // EFFECTS (placed after callbacks to avoid forward declaration access)
+  // --------------------------------------------------------------------------
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (activeSubView === 'complaints_lab') void loadLabComplaints();
+      else if (activeSubView === 'repaired_formulations') void loadRepairedFormulations();
+      else if (activeSubView === 'resolved_complaints') void loadResolvedComplaints();
+    });
+    return () => { cancelled = true; };
+  }, [activeSubView]);
+
+  // Debounced Batch Search for Complaint Registration
+  useEffect(() => {
+    if (bypassMasterCheck) return;
+    const trimmed = batchNo.trim();
+    if (!trimmed) {
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (!cancelled) {
+          setBatchRefData(null);
+          setFoundProductDb('');
+          lastSearchedBatchNo.current = '';
+        }
+      });
+      return () => { cancelled = true; };
+    }
+    if (trimmed === lastSearchedBatchNo.current) return;
+
+    const timer = setTimeout(() => {
+      lastSearchedBatchNo.current = trimmed;
+      void handleBatchSearch();
+    }, 800); // 800ms debounce
+    return () => clearTimeout(timer);
+  }, [batchNo, bypassMasterCheck]);
 
   // --------------------------------------------------------------------------
   // PAGINATION HELPERS
@@ -704,7 +745,7 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
         showLogsModal={showLogsModal}
         selectedLogDetail={selectedLogDetail}
         setSelectedLogDetail={setSelectedLogDetail}
-        onClose={() => { if (selectedLogDetail) setSelectedLogDetail(null); else setShowLogsModal(false); }}
+        onClose={() => { setIsEditingLog(false); if (selectedLogDetail) setSelectedLogDetail(null); else setShowLogsModal(false); }}
         isEditingLog={isEditingLog}
         setIsEditingLog={setIsEditingLog}
         editCustomerName={editCustomerName}
@@ -760,7 +801,7 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
         lightboxImage={lightboxImage}
         onClose={() => setLightboxImage(null)}
       />
-
+      {confirmModalElement}
     </div>
   );
 };

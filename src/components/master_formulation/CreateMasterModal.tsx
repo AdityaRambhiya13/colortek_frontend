@@ -43,7 +43,7 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
   const [issueDate, setIssueDate] = useState('01.04.2025');
 
   // Form Header Fields
-  const [formProductName, setFormProductName] = useState(productName || 'aquatrap');
+  const [formProductName, setFormProductName] = useState(productName || '');
   const [batchNo, setBatchNo] = useState('');
   const [refNo, setRefNo] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -69,7 +69,7 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
   });
 
   // Attached Sheet Image
-  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [, setImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [uploadedImageFilename, setUploadedImageFilename] = useState<string | null>(null);
   const [previewZoomOpen, setPreviewZoomOpen] = useState(false);
@@ -112,7 +112,7 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
       if (success && res && res.last_entry) {
         setLastSavedRecord(res.last_entry);
       }
-    } catch {}
+    } catch { /* ignore */ }
   };
 
   const resetForm = () => {
@@ -156,10 +156,17 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
   };
 
   useEffect(() => {
-    if (isOpen) {
-      resetForm();
-      fetchLastSaved();
-    }
+    if (!isOpen) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        resetForm();
+        void fetchLastSaved();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, productName]);
 
   // Real-time pre-save duplicate check (debounced)
@@ -167,8 +174,8 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
     const cleanBatch = batchNo.trim();
     const targetProd = (formProductName || productName || '').trim();
     if (!cleanBatch || !targetProd) {
-      setDuplicateError(null);
-      return;
+      const clearTimer = setTimeout(() => setDuplicateError(null), 0);
+      return () => clearTimeout(clearTimer);
     }
 
     const timer = setTimeout(async () => {
@@ -417,7 +424,7 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
             prods.push(targetProdNorm);
             sessionStorage.setItem('available_products', JSON.stringify(prods));
           }
-        } catch {}
+        } catch { /* ignore */ }
         window.dispatchEvent(new Event('refresh-user-products'));
         onShowToast(`Master formulation '${cleanBatchNo}' created successfully!`, 'success');
       } else {

@@ -6,6 +6,11 @@ import {
 } from 'lucide-react';
 import { MasterFormulationAPI, LabFormulationsAPI } from '../../services/api';
 
+interface DetectedMaterial {
+  material?: string;
+  qty?: string | number;
+}
+
 interface QueueItem {
   id: string;
   file: File;
@@ -18,7 +23,7 @@ interface QueueItem {
   errorMsg?: string;
   uploadedFilename?: string;
   detectedBatch?: string;
-  detectedMaterials?: any[];
+  detectedMaterials?: DetectedMaterial[];
   detectingAi?: boolean;
 }
 
@@ -69,12 +74,26 @@ export const BulkMasterUploadModal: React.FC<BulkMasterUploadModalProps> = ({
     }
   }, [isOpen, currentIndex, queue.length]);
 
-  // Initialize or update product name
-  useEffect(() => {
+  // Initialize or update product name when prop changes
+  const [prevPropProductName, setPrevPropProductName] = useState(productName);
+  if (productName !== prevPropProductName) {
+    setPrevPropProductName(productName);
     if (productName && !targetProductName) {
       setTargetProductName(productName);
     }
-  }, [productName, targetProductName]);
+  }
+
+  // Reset zoom/rotation/pan when active slide changes
+  const viewResetKey = `${isOpen}:${currentIndex}:${queue.length}:${isFinished}`;
+  const [prevViewResetKey, setPrevViewResetKey] = useState(viewResetKey);
+  if (viewResetKey !== prevViewResetKey) {
+    setPrevViewResetKey(viewResetKey);
+    if (isOpen && queue.length > 0 && !isFinished) {
+      setZoomLevel(1);
+      setRotation(0);
+      setPanOffset({ x: 0, y: 0 });
+    }
+  }
 
   // Focus batch number input when moving between images
   useEffect(() => {
@@ -83,9 +102,6 @@ export const BulkMasterUploadModal: React.FC<BulkMasterUploadModalProps> = ({
         batchInputRef.current?.focus();
         batchInputRef.current?.select();
       }, 100);
-      setZoomLevel(1);
-      setRotation(0);
-      setPanOffset({ x: 0, y: 0 });
       return () => clearTimeout(timer);
     }
   }, [currentIndex, isOpen, queue.length, isFinished]);
@@ -142,7 +158,7 @@ export const BulkMasterUploadModal: React.FC<BulkMasterUploadModalProps> = ({
 
     try {
       const [success, res] = await LabFormulationsAPI.uploadOCRImage(item.file);
-      if (success && res?.data) {
+      if (success && typeof res !== 'string' && res?.data) {
         const detectedBNo = res.data.batch_no || '';
         const detectedMats = res.data.materials || [];
         setQueue(prev => prev.map((q, idx) => {
@@ -228,7 +244,7 @@ export const BulkMasterUploadModal: React.FC<BulkMasterUploadModalProps> = ({
         ref_no: currentItem.refNo.trim(),
         grams: 100.0,
         inventory: (currentItem.detectedMaterials && currentItem.detectedMaterials.length > 0)
-          ? currentItem.detectedMaterials.map((m: any, i: number) => ({
+          ? currentItem.detectedMaterials.map((m: DetectedMaterial, i: number) => ({
               sr: String(i + 1),
               material: m.material || '',
               raw_material: m.material || '',
@@ -269,8 +285,8 @@ export const BulkMasterUploadModal: React.FC<BulkMasterUploadModalProps> = ({
         setQueue(prev => prev.map((q, idx) => idx === currentIndex ? { ...q, status: 'error', errorMsg } : q));
         onShowToast(`Error saving ${cleanBatchNo}: ${errorMsg}`, 'error');
       }
-    } catch (err: any) {
-      const errorMsg = err.message || 'Unexpected error occurred';
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Unexpected error occurred';
       setQueue(prev => prev.map((q, idx) => idx === currentIndex ? { ...q, status: 'error', errorMsg } : q));
       onShowToast(`Error: ${errorMsg}`, 'error');
     }
@@ -278,9 +294,19 @@ export const BulkMasterUploadModal: React.FC<BulkMasterUploadModalProps> = ({
 
   // Skip current image
   const handleSkip = () => {
-    setQueue(prev => prev.map((q, idx) => idx === currentIndex ? { ...q, status: 'skipped' } : q));
+    setQueue(prev => {
+      const updated = prev.map((q, idx) => idx === currentIndex ? { ...q, status: 'skipped' as const } : q);
+      const nextIdx = updated.findIndex((q, i) => i > currentIndex && q.status === 'pending');
+      if (nextIdx !== -1) {
+        setCurrentIndex(nextIdx);
+      } else if (currentIndex < updated.length - 1) {
+        setCurrentIndex(currentIndex + 1);
+      } else if (!updated.some(q => q.status === 'pending')) {
+        setIsFinished(true);
+      }
+      return updated;
+    });
     onShowToast(`Skipped sheet #${currentIndex + 1}.`, 'info');
-    advanceNext();
   };
 
   // Go to previous image

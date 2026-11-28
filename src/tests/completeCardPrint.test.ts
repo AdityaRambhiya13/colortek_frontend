@@ -14,7 +14,7 @@ vi.mock('jspdf', () => {
       setFillColor = vi.fn();
       rect = vi.fn();
       line = vi.fn();
-      text = vi.fn((txt: any) => {
+      text = vi.fn((txt: string | string[]) => {
         if (typeof txt === 'string') textCalls.push(txt);
         else if (Array.isArray(txt)) textCalls.push(...txt);
       });

@@ -2,6 +2,21 @@ import { jsPDF } from 'jspdf';
 import { LabFormulationsAPI } from '../../../services/api';
 import * as XLSX from '../../../xlsxWrapper';
 
+interface ExportMaterialRow {
+  sr?: string;
+  mr?: string;
+  material: string;
+  qty?: string;
+  [key: string]: unknown;
+}
+
+interface ExportTestRow {
+  method: string;
+  standard?: string;
+  result?: string;
+  [key: string]: unknown;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const useExports = (props: any) => {
   const {
@@ -60,7 +75,7 @@ export const useExports = (props: any) => {
     }
 
     // Add ingredients
-    rows.filter((r: any) => r.material.trim() !== '').forEach((r: any) => {
+    rows.filter((r: ExportMaterialRow) => r.material.trim() !== '').forEach((r: ExportMaterialRow) => {
       if (isLab) {
         data.push([r.sr, r.material, r.qty]);
       } else {
@@ -79,9 +94,9 @@ export const useExports = (props: any) => {
     // Add tests
     data.push(['TEST SPECIFICATIONS']);
     data.push(['Test Method', 'Standard', 'Result']);
-    const activeTests = tests.filter((t: any) => t.method.trim() !== '');
+    const activeTests = tests.filter((t: ExportTestRow) => t.method.trim() !== '');
     if (activeTests.length > 0) {
-      activeTests.forEach((t: any) => {
+      activeTests.forEach((t: ExportTestRow) => {
         data.push([t.method, t.standard || '', t.result || '']);
       });
     } else {
@@ -139,7 +154,7 @@ export const useExports = (props: any) => {
 
     y += 10;
     doc.setFont('Helvetica', 'normal');
-    rows.filter((r: any) => r.material !== '').forEach((r: any) => {
+    rows.filter((r: ExportMaterialRow) => r.material !== '').forEach((r: ExportMaterialRow) => {
       if (y > 270) {
         doc.addPage();
         y = 20;
@@ -150,7 +165,7 @@ export const useExports = (props: any) => {
         doc.setFont('Helvetica', 'normal');
         doc.setFontSize(11);
       }
-      doc.text(r.sr, 14, y, { charSpace: 0.1 });
+      doc.text(r.sr || '', 14, y, { charSpace: 0.1 });
       doc.text(r.mr || '-', 24, y, { charSpace: 0.1 });
       doc.text(r.material, 54, y, { charSpace: 0.1 });
       doc.text(r.qty || '0', 124, y, { charSpace: 0.1 });
@@ -177,9 +192,9 @@ export const useExports = (props: any) => {
 
     y += 10;
     doc.setFont('Helvetica', 'normal');
-    const activeTests = tests.filter((t: any) => t.method.trim() !== '');
+    const activeTests = tests.filter((t: ExportTestRow) => t.method.trim() !== '');
     if (activeTests.length > 0) {
-      activeTests.forEach((t: any) => {
+      activeTests.forEach((t: ExportTestRow) => {
         if (y > 270) {
           doc.addPage();
           y = 20;
@@ -220,17 +235,6 @@ export const useExports = (props: any) => {
 
     doc.save(`Batch_${form.batchNo || 'Sheet'}_CMS.pdf`);
     onShowToast('PDF report downloaded successfully.', 'success');
-  };
-
-  const printPastLabFormulation = async (batchNo: string) => {
-    setLoading(true);
-    const [success, data] = await LabFormulationsAPI.getBatchDetail(batchNo, productName);
-    setLoading(false);
-    if (success && typeof data !== 'string') {
-      generateFormulationPrintPDF(data);
-    } else {
-      onShowToast('Failed to fetch formulation details for printing.', 'error');
-    }
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -360,6 +364,10 @@ export const useExports = (props: any) => {
     let totalQty = 0;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     inventory.forEach((item: any, index: number) => {
+      if (y > 265) {
+        doc.addPage();
+        y = 20;
+      }
       if (index % 2 === 0) {
         doc.setFillColor(250, 250, 250);
         doc.rect(12, y, 186, 9, 'F');
@@ -433,6 +441,10 @@ export const useExports = (props: any) => {
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       tests.forEach((t: any, index: number) => {
+        if (y > 265) {
+          doc.addPage();
+          y = 20;
+        }
         if (index % 2 === 0) {
           doc.setFillColor(250, 250, 250);
           doc.rect(12, y, 186, 9, 'F');
@@ -492,7 +504,6 @@ export const useExports = (props: any) => {
   const generateIngredientsOnlyPDF = (fetchedData: any[]) => {
     const doc = new jsPDF('p', 'mm', 'a4');
     
-    const pageHeight = 297; 
     const margin = 8;
     const cardWidth = 94; 
     const gapX = 6; 
@@ -513,7 +524,6 @@ export const useExports = (props: any) => {
     const printableCards: any[] = [];
 
     fetchedData.forEach((data) => {
-      const fd = data.form_data || [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const inventory = (data.inventory || []).map((i: any) => {
         if (Array.isArray(i)) {
@@ -782,7 +792,6 @@ export const useExports = (props: any) => {
     const printableCards: any[] = [];
 
     fetchedData.forEach((data) => {
-      const fd = data.form_data || [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const inventory = (data.inventory || []).map((i: any) => {
         if (Array.isArray(i)) {
@@ -1118,7 +1127,7 @@ export const useExports = (props: any) => {
     setSelectedPastBatches([]); // Reset selection after printing
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   
 
   return {
     exportToExcel,

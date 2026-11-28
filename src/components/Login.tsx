@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Shield, Key, Eye, EyeOff, Building, Compass, Sparkles, MapPin, AlertTriangle } from 'lucide-react';
+import React, { useState } from 'react';
+import { Shield, Key, Eye, EyeOff, Building, Compass, Sparkles, MapPin } from 'lucide-react';
 import { AuthAPI } from '../services/api';
 
 interface LoginProps {
@@ -7,7 +7,7 @@ interface LoginProps {
 }
 
 export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(() => sessionStorage.getItem('username_cache') || '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -27,14 +27,6 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
   const [isLoginHovered, setIsLoginHovered] = useState(false);
   const [hoveredProduct, setHoveredProduct] = useState<string | null>(null);
-
-  useEffect(() => {
-    // Autofill username from cache if available
-    const cachedUser = sessionStorage.getItem('username_cache');
-    if (cachedUser) {
-      setUsername(cachedUser);
-    }
-  }, []);
 
   const getUserLocation = async (): Promise<{ lat: number; lng: number } | null> => {
     if (!('geolocation' in navigator)) return null;
@@ -128,8 +120,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         setErrorMsg(typeof data === 'string' ? data : 'Invalid username or password.');
         setLoading(false);
       }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (err: any) {
+    } catch {
       setErrorMsg('A connection error occurred. Verify that the server is online.');
       setLoading(false);
     }
@@ -161,8 +152,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         setErrorMsg(typeof data === 'string' ? data : 'Invalid admin username or password.');
         setLoading(false);
       }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (err: any) {
+    } catch {
       setErrorMsg('A connection error occurred. Verify that the server is online.');
       setLoading(false);
     }
@@ -188,7 +178,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         setErrorMsg(typeof data === 'string' ? data : 'Workspace access denied.');
         setLoading(false);
       }
-    } catch (err) {
+    } catch {
       setErrorMsg('Failed to open selected workspace.');
       setLoading(false);
     }

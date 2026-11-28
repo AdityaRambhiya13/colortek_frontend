@@ -12,14 +12,26 @@ interface HeaderProps {
   onLogout: () => void;
 }
 
+interface HeaderNotification {
+  id?: number | string;
+  title?: string;
+  message?: string;
+  type?: string;
+  notification_type?: string;
+  target_role?: string;
+  seen?: boolean;
+  created_at?: string;
+  timestamp?: string;
+  batch_no?: string;
+}
+
 export const Header: React.FC<HeaderProps> = ({
   currentView,
   onChangeView,
-  onThemeToggle,
   theme,
   onLogout,
 }) => {
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<HeaderNotification[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showComplaintNotifications, setShowComplaintNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -73,7 +85,6 @@ export const Header: React.FC<HeaderProps> = ({
     return currentView.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
   };
 
-  // Fetch notifications
   const fetchNotifications = async () => {
     const [success, data] = await NotificationsAPI.getNotifications();
     if (success && Array.isArray(data)) {
@@ -82,16 +93,37 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   useEffect(() => {
-    fetchNotifications();
+    let cancelled = false;
+    Promise.resolve().then(async () => {
+      const [success, data] = await NotificationsAPI.getNotifications();
+      if (!cancelled && success && Array.isArray(data)) {
+        setNotifications(data);
+      }
+    });
     // Poll notifications every 15 seconds
-    const interval = setInterval(fetchNotifications, 15000);
+    const interval = setInterval(() => {
+      if (!cancelled) {
+        void NotificationsAPI.getNotifications().then(([success, data]) => {
+          if (!cancelled && success && Array.isArray(data)) {
+            setNotifications(data);
+          }
+        });
+      }
+    }, 15000);
 
     const handleRefresh = () => {
-      fetchNotifications();
+      if (!cancelled) {
+        void NotificationsAPI.getNotifications().then(([success, data]) => {
+          if (!cancelled && success && Array.isArray(data)) {
+            setNotifications(data);
+          }
+        });
+      }
     };
     window.addEventListener('refresh-notifications', handleRefresh);
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
       window.removeEventListener('refresh-notifications', handleRefresh);
     };
@@ -269,11 +301,11 @@ export const Header: React.FC<HeaderProps> = ({
                   complaintNotifications.map((notif) => (
                     <div 
                       key={notif.id}
-                      className={`notification-card ${getTypeClass(notif.notification_type)} ${notif.seen ? 'seen' : 'unread'}`}
+                      className={`notification-card ${getTypeClass(notif.notification_type || notif.type || '')} ${notif.seen ? 'seen' : 'unread'}`}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {renderNotificationIcon(notif.notification_type)}
+                          {renderNotificationIcon(notif.notification_type || notif.type || '')}
                           <span style={{ fontSize: '0.8rem', fontWeight: 700, color: theme === 'light' ? '#1e293b' : '#f8fafc' }}>
                             {notif.title}
                           </span>
@@ -291,7 +323,7 @@ export const Header: React.FC<HeaderProps> = ({
                         {notif.message}
                       </p>
                       <span style={{ fontSize: '0.65rem', color: 'var(--text-light)', alignSelf: 'flex-end', marginTop: '2px' }}>
-                        {new Date(notif.timestamp).toLocaleString()}
+                        {(notif.timestamp || notif.created_at) ? new Date(notif.timestamp || notif.created_at || '').toLocaleString() : ''}
                       </span>
                     </div>
                   ))
@@ -365,11 +397,11 @@ export const Header: React.FC<HeaderProps> = ({
                   regularNotifications.map((notif) => (
                     <div 
                       key={notif.id}
-                      className={`notification-card ${getTypeClass(notif.notification_type)} ${notif.seen ? 'seen' : 'unread'}`}
+                      className={`notification-card ${getTypeClass(notif.notification_type || notif.type || '')} ${notif.seen ? 'seen' : 'unread'}`}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {renderNotificationIcon(notif.notification_type)}
+                          {renderNotificationIcon(notif.notification_type || notif.type || '')}
                           <span style={{ fontSize: '0.8rem', fontWeight: 700, color: theme === 'light' ? '#1e293b' : '#f8fafc' }}>
                             {notif.title}
                           </span>
@@ -387,7 +419,7 @@ export const Header: React.FC<HeaderProps> = ({
                         {notif.message}
                       </p>
                       <span style={{ fontSize: '0.65rem', color: 'var(--text-light)', alignSelf: 'flex-end', marginTop: '2px' }}>
-                        {new Date(notif.timestamp).toLocaleString()}
+                        {(notif.timestamp || notif.created_at) ? new Date(notif.timestamp || notif.created_at || '').toLocaleString() : ''}
                       </span>
                     </div>
                   ))

@@ -5,7 +5,7 @@ import {
   ShieldAlert, X
 } from 'lucide-react';
 
-export const DARK_HEADER: React.CSSProperties = {
+const DARK_HEADER: React.CSSProperties = {
   backgroundColor: '#0f172a',
   color: '#f8fafc',
   padding: '0 24px',
@@ -56,11 +56,39 @@ export const PaginationControls: React.FC<{
   </div>
 );
 
+export interface ComplaintBoardBatch {
+  batch_no: string;
+  product_name: string;
+  [key: string]: unknown;
+}
+
+interface SubviewMaterialRow {
+  raw_material?: string;
+  material?: string;
+  item?: string;
+  qty?: string | number;
+}
+
+interface SubviewTestRow {
+  method?: string;
+  result?: string;
+}
+
+export interface RepairedTrialRecord {
+  trial_number?: number;
+  modification_details?: string;
+  raw_materials?: SubviewMaterialRow[];
+  test_results?: SubviewTestRow[];
+  created_at?: string;
+  original_batch_no?: string;
+  created_by?: string;
+}
+
 export const BatchCard: React.FC<{
   batchNo: string;
   productName: string;
   onClick: () => void;
-  icon: any;
+  icon: React.ComponentType<{ size?: number; color?: string }>;
   iconColor?: string;
   linkText?: string;
 }> = ({ batchNo, productName, onClick, icon: Icon, iconColor, linkText }) => (
@@ -104,8 +132,8 @@ export interface LabComplaintsBoardProps {
   handleLabGoPage: () => void;
   loadLabComplaints: () => void;
   loadingLab: boolean;
-  paginatedLabBatches: any[];
-  handleOpenLabDetail: (batch: any) => void;
+  paginatedLabBatches: ComplaintBoardBatch[];
+  handleOpenLabDetail: (batch: ComplaintBoardBatch) => void;
 }
 
 export const LabComplaintsBoard: React.FC<LabComplaintsBoardProps> = ({
@@ -185,7 +213,7 @@ export const LabComplaintsBoard: React.FC<LabComplaintsBoardProps> = ({
 // ============================================================================
 export interface RepairedFormulationsBoardProps {
   repairedViewMode: 'list' | 'trials';
-  selectedRepairedBatch: any;
+  selectedRepairedBatch: ComplaintBoardBatch | null;
   handleBackToRepairedList: () => void;
   repairedSearchTerm: string;
   setRepairedSearchTerm: (v: string) => void;
@@ -197,10 +225,10 @@ export interface RepairedFormulationsBoardProps {
   handleRepairedGoPage: () => void;
   loadRepairedFormulations: () => void;
   loadingRepaired: boolean;
-  paginatedRepairedBatches: any[];
-  handleSelectRepairedBatch: (b: any) => void;
+  paginatedRepairedBatches: ComplaintBoardBatch[];
+  handleSelectRepairedBatch: (b: ComplaintBoardBatch) => void;
   loadingTrials: boolean;
-  trialsList: any[];
+  trialsList: RepairedTrialRecord[];
   activeTrialIdx: number;
   setActiveTrialIdx: React.Dispatch<React.SetStateAction<number>>;
   parseModificationDetails: (modDetails: string) => { repairedBatchNo: string; remarks: string };
@@ -325,12 +353,14 @@ export const RepairedFormulationsBoard: React.FC<RepairedFormulationsBoardProps>
               {(() => {
                 const trial = trialsList[activeTrialIdx];
                 const { repairedBatchNo, remarks } = parseModificationDetails(trial.modification_details || '');
-                const rawList: any[] = trial.raw_materials || [];
-                const testList: any[] = trial.test_results || [];
+                const rawList: SubviewMaterialRow[] = trial.raw_materials || [];
+                const testList: SubviewTestRow[] = trial.test_results || [];
                 let createdAtStr = 'N/A';
                 try {
-                  createdAtStr = new Date(trial.created_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-                } catch { }
+                  if (trial.created_at) {
+                    createdAtStr = new Date(trial.created_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                  }
+                } catch { /* ignore invalid date */ }
 
                 return (
                   <div style={{ backgroundColor: '#ffffff', borderRadius: '16px', padding: '24px', width: '100%', maxWidth: '720px', boxShadow: '0 4px 20px rgba(0,0,0,0.08)', display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -382,7 +412,7 @@ export const RepairedFormulationsBoard: React.FC<RepairedFormulationsBoardProps>
                           <tbody>
                             {rawList.length === 0
                               ? <tr><td colSpan={2} style={{ padding: '10px', fontStyle: 'italic', color: '#94a3b8', textAlign: 'center' }}>No ingredients.</td></tr>
-                              : rawList.map((item: any, i: number) => (
+                              : rawList.map((item: SubviewMaterialRow, i: number) => (
                                 <tr key={i} style={{ borderTop: '1px solid #f1f5f9' }}>
                                   <td style={{ padding: '6px 10px', color: '#1e293b' }}>{item.raw_material || item.material || item.item || '-'}</td>
                                   <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 600, color: '#1e293b' }}>{item.qty || '0'}</td>
@@ -408,7 +438,7 @@ export const RepairedFormulationsBoard: React.FC<RepairedFormulationsBoardProps>
                           <tbody>
                             {testList.length === 0
                               ? <tr><td colSpan={2} style={{ padding: '10px', fontStyle: 'italic', color: '#94a3b8', textAlign: 'center' }}>No tests recorded.</td></tr>
-                              : testList.map((test: any, i: number) => (
+                              : testList.map((test: SubviewTestRow, i: number) => (
                                 <tr key={i} style={{ borderTop: '1px solid #f1f5f9' }}>
                                   <td style={{ padding: '6px 10px', color: '#1e293b' }}>{test.method || '-'}</td>
                                   <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 700, color: '#10b981' }}>{test.result || '-'}</td>

@@ -264,21 +264,22 @@ export const generateAndDownloadMasterFormulationExcel = async (params: MasterEx
     cell.border = thinBorder;
     cell.fill = headerFill;
     cell.font = { name: 'Arial', size: 9.5, bold: true };
-    cell.alignment = { vertical: 'middle', horizontal: h.align as any, wrapText: true };
+    cell.alignment = { vertical: 'middle', horizontal: h.align as 'left' | 'center' | 'right', wrapText: true };
   });
 
   // -------------------------------------------------------------
-  // ROWS 13 to 36: Exactly 24 Data Rows
+  // ROWS 13+: At least 24 Data Rows (expands cleanly for larger recipes)
   // -------------------------------------------------------------
   const inventory = params.inventory || [];
   const totalBaseQty = inventory.reduce((sum, item) => sum + (parseFloat(String(item.qty || 0)) || 0), 0);
   const targetGrams = parseFloat(String(params.grams || 100)) || 100;
+  const dataRowCount = Math.max(24, inventory.length);
 
   let calcTotalQty = 0;
   let calcTotalFinal = 0;
   let calcTotalRounded = 0;
 
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < dataRowCount; i++) {
     const rowIdx = 13 + i;
     ws.getRow(rowIdx).height = 19;
 
@@ -365,7 +366,7 @@ export const generateAndDownloadMasterFormulationExcel = async (params: MasterEx
     // Col G: ROUND QUANTITY
     const cellG = ws.getCell(rowIdx, 7);
     if (roundQtyVal !== null && String(roundQtyVal).trim() !== '') {
-      cellG.value = typeof roundQtyVal === 'number' ? roundQtyVal : Number(roundQtyVal);
+      cellG.value = roundQtyVal;
     } else {
       cellG.value = '';
     }
@@ -375,211 +376,214 @@ export const generateAndDownloadMasterFormulationExcel = async (params: MasterEx
   }
 
   // -------------------------------------------------------------
-  // ROW 37: TOTAL ROW
+  // TOTAL ROW (right after data rows)
   // -------------------------------------------------------------
-  ws.getRow(37).height = 22;
+  const totalRow = 13 + dataRowCount;
+  ws.getRow(totalRow).height = 22;
 
-  // A37:B37 Empty
-  ws.getCell(37, 1).value = '';
-  ws.getCell(37, 1).border = thinBorder;
-  ws.getCell(37, 2).value = '';
-  ws.getCell(37, 2).border = thinBorder;
+  // Empty cols A:B
+  ws.getCell(totalRow, 1).value = '';
+  ws.getCell(totalRow, 1).border = thinBorder;
+  ws.getCell(totalRow, 2).value = '';
+  ws.getCell(totalRow, 2).border = thinBorder;
 
-  // C37: 'TOTAL'
-  const cellC37 = ws.getCell(37, 3);
-  cellC37.value = 'TOTAL';
-  cellC37.alignment = { vertical: 'middle', horizontal: 'center' };
-  cellC37.font = { name: 'Arial', size: 10, bold: true };
-  cellC37.border = thinBorder;
-  cellC37.fill = headerFill;
+  // C: 'TOTAL'
+  const cellCTotal = ws.getCell(totalRow, 3);
+  cellCTotal.value = 'TOTAL';
+  cellCTotal.alignment = { vertical: 'middle', horizontal: 'center' };
+  cellCTotal.font = { name: 'Arial', size: 10, bold: true };
+  cellCTotal.border = thinBorder;
+  cellCTotal.fill = headerFill;
 
-  // D37: Total Qty
-  const cellD37 = ws.getCell(37, 4);
-  cellD37.value = Number(calcTotalQty.toFixed(2));
-  cellD37.numFmt = '0.00';
-  cellD37.alignment = { vertical: 'middle', horizontal: 'right' };
-  cellD37.font = { name: 'Arial', size: 10, bold: true };
-  cellD37.border = thinBorder;
-  cellD37.fill = headerFill;
+  // D: Total Qty
+  const cellDTotal = ws.getCell(totalRow, 4);
+  cellDTotal.value = Number(calcTotalQty.toFixed(2));
+  cellDTotal.numFmt = '0.00';
+  cellDTotal.alignment = { vertical: 'middle', horizontal: 'right' };
+  cellDTotal.font = { name: 'Arial', size: 10, bold: true };
+  cellDTotal.border = thinBorder;
+  cellDTotal.fill = headerFill;
 
-  // E37: 100%
-  const cellE37 = ws.getCell(37, 5);
-  cellE37.value = calcTotalQty > 0 ? 100.00 : 0.00;
-  cellE37.numFmt = '0.00';
-  cellE37.alignment = { vertical: 'middle', horizontal: 'right' };
-  cellE37.font = { name: 'Arial', size: 10, bold: true };
-  cellE37.border = thinBorder;
-  cellE37.fill = headerFill;
+  // E: 100%
+  const cellETotal = ws.getCell(totalRow, 5);
+  cellETotal.value = calcTotalQty > 0 ? 100.00 : 0.00;
+  cellETotal.numFmt = '0.00';
+  cellETotal.alignment = { vertical: 'middle', horizontal: 'right' };
+  cellETotal.font = { name: 'Arial', size: 10, bold: true };
+  cellETotal.border = thinBorder;
+  cellETotal.fill = headerFill;
 
-  // F37: Total Final Qty
-  const cellF37 = ws.getCell(37, 6);
-  cellF37.value = Number(calcTotalFinal.toFixed(2));
-  cellF37.numFmt = '0.00';
-  cellF37.alignment = { vertical: 'middle', horizontal: 'right' };
-  cellF37.font = { name: 'Arial', size: 10, bold: true };
-  cellF37.border = thinBorder;
-  cellF37.fill = headerFill;
+  // F: Total Final Qty
+  const cellFTotal = ws.getCell(totalRow, 6);
+  cellFTotal.value = Number(calcTotalFinal.toFixed(2));
+  cellFTotal.numFmt = '0.00';
+  cellFTotal.alignment = { vertical: 'middle', horizontal: 'right' };
+  cellFTotal.font = { name: 'Arial', size: 10, bold: true };
+  cellFTotal.border = thinBorder;
+  cellFTotal.fill = headerFill;
 
-  // G37: Total Rounded Qty
-  const cellG37 = ws.getCell(37, 7);
-  cellG37.value = calcTotalRounded;
-  cellG37.alignment = { vertical: 'middle', horizontal: 'right' };
-  cellG37.font = { name: 'Arial', size: 10, bold: true };
-  cellG37.border = thinBorder;
-  cellG37.fill = headerFill;
-
-  // -------------------------------------------------------------
-  // FOOTER PARAMETERS & METADATA (ROWS 38 to 44)
-  // -------------------------------------------------------------
-
-  // Row 38: PACKING & VISCOSITY
-  ws.getRow(38).height = 20;
-  ws.mergeCells(38, 1, 38, 2);
-  ws.getCell(38, 1).value = 'PACKING :-';
-  styleRange(ws, 38, 1, 38, 2, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(38, 3, 38, 4);
-  ws.getCell(38, 3).value = params.packaging || '';
-  styleRange(ws, 38, 3, 38, 4, { font: { size: 9.5 } });
-
-  ws.getCell(38, 5).value = 'VISCOSITY :-';
-  styleRange(ws, 38, 5, 38, 5, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(38, 6, 38, 7);
-  ws.getCell(38, 6).value = params.viscosity || '';
-  styleRange(ws, 38, 6, 38, 7, { font: { size: 9.5 } });
-
-  // Row 39: FILTERATION & DENSITY
-  ws.getRow(39).height = 20;
-  ws.mergeCells(39, 1, 39, 2);
-  ws.getCell(39, 1).value = 'FILTERATION :-';
-  styleRange(ws, 39, 1, 39, 2, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(39, 3, 39, 4);
-  ws.getCell(39, 3).value = params.filtration || '';
-  styleRange(ws, 39, 3, 39, 4, { font: { size: 9.5 } });
-
-  ws.getCell(39, 5).value = 'DENSITY :-';
-  styleRange(ws, 39, 5, 39, 5, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(39, 6, 39, 7);
-  ws.getCell(39, 6).value = params.density || '';
-  styleRange(ws, 39, 6, 39, 7, { font: { size: 9.5 } });
-
-  // Row 40: RATIO
-  ws.getRow(40).height = 20;
-  ws.mergeCells(40, 1, 40, 4);
-  ws.getCell(40, 1).value = '';
-  styleRange(ws, 40, 1, 40, 4);
-
-  ws.getCell(40, 5).value = 'RATIO';
-  styleRange(ws, 40, 5, 40, 5, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(40, 6, 40, 7);
-  ws.getCell(40, 6).value = params.ratio || '';
-  styleRange(ws, 40, 6, 40, 7, { font: { size: 9.5 } });
-
-  // Row 41: REMARK :-
-  ws.getRow(41).height = 20;
-  ws.mergeCells(41, 1, 41, 2);
-  ws.getCell(41, 1).value = 'REMARK :-';
-  styleRange(ws, 41, 1, 41, 2, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(41, 3, 41, 7);
-  ws.getCell(41, 3).value = params.remarks || '';
-  styleRange(ws, 41, 3, 41, 7, { font: { bold: true, size: 9.5 } });
-
-  // Row 42: SENDER
-  ws.getRow(42).height = 20;
-  ws.mergeCells(42, 1, 42, 2);
-  ws.getCell(42, 1).value = '';
-  styleRange(ws, 42, 1, 42, 2);
-
-  ws.mergeCells(42, 3, 42, 4);
-  ws.getCell(42, 3).value = 'SENDER';
-  styleRange(ws, 42, 3, 42, 4, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(42, 5, 42, 7);
-  ws.getCell(42, 5).value = (params.sender || '').toUpperCase();
-  styleRange(ws, 42, 5, 42, 7, { font: { bold: true, size: 9.5 } });
-
-  // Row 43: APPROVAL
-  ws.getRow(43).height = 20;
-  ws.mergeCells(43, 1, 43, 2);
-  ws.getCell(43, 1).value = '';
-  styleRange(ws, 43, 1, 43, 2);
-
-  ws.mergeCells(43, 3, 43, 4);
-  ws.getCell(43, 3).value = 'APPROVAL';
-  styleRange(ws, 43, 3, 43, 4, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(43, 5, 43, 7);
-  ws.getCell(43, 5).value = (params.approval || '').toUpperCase();
-  styleRange(ws, 43, 5, 43, 7, { font: { bold: true, size: 9.5 } });
-
-  // Row 44: DATE & TIME
-  ws.getRow(44).height = 20;
-  ws.mergeCells(44, 1, 44, 2);
-  ws.getCell(44, 1).value = '';
-  styleRange(ws, 44, 1, 44, 2);
-
-  ws.getCell(44, 3).value = 'DATE';
-  styleRange(ws, 44, 3, 44, 3, { font: { bold: true, size: 9.5 } });
-
-  ws.getCell(44, 4).value = formatDate(params.date || params.formulaDate || '');
-  styleRange(ws, 44, 4, 44, 4, { font: { size: 9.5 } });
-
-  ws.getCell(44, 5).value = 'TIME';
-  styleRange(ws, 44, 5, 44, 5, { font: { bold: true, size: 9.5 } });
-
-  ws.mergeCells(44, 6, 44, 7);
-  ws.getCell(44, 6).value = params.time || '';
-  styleRange(ws, 44, 6, 44, 7, { font: { size: 9.5 } });
+  // G: Total Rounded Qty
+  const cellGTotal = ws.getCell(totalRow, 7);
+  cellGTotal.value = calcTotalRounded;
+  cellGTotal.alignment = { vertical: 'middle', horizontal: 'right' };
+  cellGTotal.font = { name: 'Arial', size: 10, bold: true };
+  cellGTotal.border = thinBorder;
+  cellGTotal.fill = headerFill;
 
   // -------------------------------------------------------------
-  // SIGNATURE SECTION (ROWS 45 to 48)
+  // FOOTER PARAMETERS & METADATA
   // -------------------------------------------------------------
+  const fStart = totalRow + 1;
+
+  // PACKING & VISCOSITY
+  ws.getRow(fStart).height = 20;
+  ws.mergeCells(fStart, 1, fStart, 2);
+  ws.getCell(fStart, 1).value = 'PACKING :-';
+  styleRange(ws, fStart, 1, fStart, 2, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart, 3, fStart, 4);
+  ws.getCell(fStart, 3).value = params.packaging || '';
+  styleRange(ws, fStart, 3, fStart, 4, { font: { size: 9.5 } });
+
+  ws.getCell(fStart, 5).value = 'VISCOSITY :-';
+  styleRange(ws, fStart, 5, fStart, 5, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart, 6, fStart, 7);
+  ws.getCell(fStart, 6).value = params.viscosity || '';
+  styleRange(ws, fStart, 6, fStart, 7, { font: { size: 9.5 } });
+
+  // FILTERATION & DENSITY
+  ws.getRow(fStart + 1).height = 20;
+  ws.mergeCells(fStart + 1, 1, fStart + 1, 2);
+  ws.getCell(fStart + 1, 1).value = 'FILTERATION :-';
+  styleRange(ws, fStart + 1, 1, fStart + 1, 2, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart + 1, 3, fStart + 1, 4);
+  ws.getCell(fStart + 1, 3).value = params.filtration || '';
+  styleRange(ws, fStart + 1, 3, fStart + 1, 4, { font: { size: 9.5 } });
+
+  ws.getCell(fStart + 1, 5).value = 'DENSITY :-';
+  styleRange(ws, fStart + 1, 5, fStart + 1, 5, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart + 1, 6, fStart + 1, 7);
+  ws.getCell(fStart + 1, 6).value = params.density || '';
+  styleRange(ws, fStart + 1, 6, fStart + 1, 7, { font: { size: 9.5 } });
+
+  // RATIO
+  ws.getRow(fStart + 2).height = 20;
+  ws.mergeCells(fStart + 2, 1, fStart + 2, 4);
+  ws.getCell(fStart + 2, 1).value = '';
+  styleRange(ws, fStart + 2, 1, fStart + 2, 4);
+
+  ws.getCell(fStart + 2, 5).value = 'RATIO';
+  styleRange(ws, fStart + 2, 5, fStart + 2, 5, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart + 2, 6, fStart + 2, 7);
+  ws.getCell(fStart + 2, 6).value = params.ratio || '';
+  styleRange(ws, fStart + 2, 6, fStart + 2, 7, { font: { size: 9.5 } });
+
+  // REMARK :-
+  ws.getRow(fStart + 3).height = 20;
+  ws.mergeCells(fStart + 3, 1, fStart + 3, 2);
+  ws.getCell(fStart + 3, 1).value = 'REMARK :-';
+  styleRange(ws, fStart + 3, 1, fStart + 3, 2, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart + 3, 3, fStart + 3, 7);
+  ws.getCell(fStart + 3, 3).value = params.remarks || '';
+  styleRange(ws, fStart + 3, 3, fStart + 3, 7, { font: { bold: true, size: 9.5 } });
+
+  // SENDER
+  ws.getRow(fStart + 4).height = 20;
+  ws.mergeCells(fStart + 4, 1, fStart + 4, 2);
+  ws.getCell(fStart + 4, 1).value = '';
+  styleRange(ws, fStart + 4, 1, fStart + 4, 2);
+
+  ws.mergeCells(fStart + 4, 3, fStart + 4, 4);
+  ws.getCell(fStart + 4, 3).value = 'SENDER';
+  styleRange(ws, fStart + 4, 3, fStart + 4, 4, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart + 4, 5, fStart + 4, 7);
+  ws.getCell(fStart + 4, 5).value = (params.sender || '').toUpperCase();
+  styleRange(ws, fStart + 4, 5, fStart + 4, 7, { font: { bold: true, size: 9.5 } });
+
+  // APPROVAL
+  ws.getRow(fStart + 5).height = 20;
+  ws.mergeCells(fStart + 5, 1, fStart + 5, 2);
+  ws.getCell(fStart + 5, 1).value = '';
+  styleRange(ws, fStart + 5, 1, fStart + 5, 2);
+
+  ws.mergeCells(fStart + 5, 3, fStart + 5, 4);
+  ws.getCell(fStart + 5, 3).value = 'APPROVAL';
+  styleRange(ws, fStart + 5, 3, fStart + 5, 4, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart + 5, 5, fStart + 5, 7);
+  ws.getCell(fStart + 5, 5).value = (params.approval || '').toUpperCase();
+  styleRange(ws, fStart + 5, 5, fStart + 5, 7, { font: { bold: true, size: 9.5 } });
+
+  // DATE & TIME
+  ws.getRow(fStart + 6).height = 20;
+  ws.mergeCells(fStart + 6, 1, fStart + 6, 2);
+  ws.getCell(fStart + 6, 1).value = '';
+  styleRange(ws, fStart + 6, 1, fStart + 6, 2);
+
+  ws.getCell(fStart + 6, 3).value = 'DATE';
+  styleRange(ws, fStart + 6, 3, fStart + 6, 3, { font: { bold: true, size: 9.5 } });
+
+  ws.getCell(fStart + 6, 4).value = formatDate(params.date || params.formulaDate || '');
+  styleRange(ws, fStart + 6, 4, fStart + 6, 4, { font: { size: 9.5 } });
+
+  ws.getCell(fStart + 6, 5).value = 'TIME';
+  styleRange(ws, fStart + 6, 5, fStart + 6, 5, { font: { bold: true, size: 9.5 } });
+
+  ws.mergeCells(fStart + 6, 6, fStart + 6, 7);
+  ws.getCell(fStart + 6, 6).value = params.time || '';
+  styleRange(ws, fStart + 6, 6, fStart + 6, 7, { font: { size: 9.5 } });
+
+  // -------------------------------------------------------------
+  // SIGNATURE SECTION
+  // -------------------------------------------------------------
+  const sigStart = fStart + 7;
   const sigDeptHeader = params.isLab ? 'LAB SIGNATURE' : 'PRODUCTION SIGNATURE';
 
-  // Row 45: Signature Titles
-  ws.getRow(45).height = 22;
-  ws.mergeCells(45, 1, 45, 2); // Incharge
-  ws.getCell(45, 1).value = 'INCHARGE SIGNATURE';
-  styleRange(ws, 45, 1, 45, 2, {
+  // Signature Titles
+  ws.getRow(sigStart).height = 22;
+  ws.mergeCells(sigStart, 1, sigStart, 2); // Incharge
+  ws.getCell(sigStart, 1).value = 'INCHARGE SIGNATURE';
+  styleRange(ws, sigStart, 1, sigStart, 2, {
     font: { bold: true, size: 9.5 },
     alignment: { vertical: 'middle', horizontal: 'center' },
     fill: headerFill
   });
 
-  ws.mergeCells(45, 3, 45, 4); // Approver
-  ws.getCell(45, 3).value = 'APPROVER SIGNATURE';
-  styleRange(ws, 45, 3, 45, 4, {
+  ws.mergeCells(sigStart, 3, sigStart, 4); // Approver
+  ws.getCell(sigStart, 3).value = 'APPROVER SIGNATURE';
+  styleRange(ws, sigStart, 3, sigStart, 4, {
     font: { bold: true, size: 9.5 },
     alignment: { vertical: 'middle', horizontal: 'center' },
     fill: headerFill
   });
 
-  ws.mergeCells(45, 5, 45, 7); // Production / Lab
-  ws.getCell(45, 5).value = sigDeptHeader;
-  styleRange(ws, 45, 5, 45, 7, {
+  ws.mergeCells(sigStart, 5, sigStart, 7); // Production / Lab
+  ws.getCell(sigStart, 5).value = sigDeptHeader;
+  styleRange(ws, sigStart, 5, sigStart, 7, {
     font: { bold: true, size: 9.5 },
     alignment: { vertical: 'middle', horizontal: 'center' },
     fill: headerFill
   });
 
-  // Rows 46 to 48: Merged Tall Signature Boxes (~54pt height)
-  ws.getRow(46).height = 20;
-  ws.getRow(47).height = 20;
-  ws.getRow(48).height = 20;
+  // Merged Tall Signature Boxes (~54pt height)
+  ws.getRow(sigStart + 1).height = 20;
+  ws.getRow(sigStart + 2).height = 20;
+  ws.getRow(sigStart + 3).height = 20;
 
-  ws.mergeCells(46, 1, 48, 2); // Box 1
-  styleRange(ws, 46, 1, 48, 2);
+  ws.mergeCells(sigStart + 1, 1, sigStart + 3, 2); // Box 1
+  styleRange(ws, sigStart + 1, 1, sigStart + 3, 2);
 
-  ws.mergeCells(46, 3, 48, 4); // Box 2
-  styleRange(ws, 46, 3, 48, 4);
+  ws.mergeCells(sigStart + 1, 3, sigStart + 3, 4); // Box 2
+  styleRange(ws, sigStart + 1, 3, sigStart + 3, 4);
 
-  ws.mergeCells(46, 5, 48, 7); // Box 3
-  styleRange(ws, 46, 5, 48, 7);
+  ws.mergeCells(sigStart + 1, 5, sigStart + 3, 7); // Box 3
+  styleRange(ws, sigStart + 1, 5, sigStart + 3, 7);
 
   // -------------------------------------------------------------
   // TRIGGER DOWNLOAD IN BROWSER

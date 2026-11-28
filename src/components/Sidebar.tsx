@@ -21,6 +21,8 @@ interface SidebarProps {
   currentView: string;
   onChangeView: (view: string) => void;
   miniMode: boolean;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
   onToggleMiniMode: () => void;
   onLogout: () => void;
 }
@@ -29,6 +31,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentView,
   onChangeView,
   miniMode,
+  mobileOpen = false,
+  onCloseMobile,
   onToggleMiniMode,
   onLogout,
 }) => {
@@ -62,7 +66,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return (
       <div
         key={viewName}
+        role="button"
+        tabIndex={0}
         onClick={() => onChangeView(viewName)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onChangeView(viewName);
+          }
+        }}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -152,31 +164,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className={`sidebar-panel ${miniMode ? 'mini' : ''}`} style={{ backgroundColor: '#0F172A' }}>
-      {/* Sidebar Header Logo */}
-      <div style={{
-        height: '64px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyItems: 'center',
-        padding: '0 20px',
-        borderBottom: '1px solid #1E293B',
-        gap: '12px'
-      }}>
-        <button 
-          onClick={onToggleMiniMode}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: 'white',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}
-        >
-          <Menu size={20} />
-        </button>
+    <>
+      {mobileOpen && (
+        <div
+          className="sidebar-mobile-backdrop"
+          aria-hidden="true"
+          onClick={onCloseMobile}
+        />
+      )}
+      <aside className={`sidebar-panel ${miniMode ? 'mini' : ''} ${mobileOpen ? 'mobile-open' : ''}`} style={{ backgroundColor: '#0F172A' }}>
+        {/* Sidebar Header Logo */}
+        <div style={{
+          height: '64px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyItems: 'center',
+          padding: '0 20px',
+          borderBottom: '1px solid #1E293B',
+          gap: '12px'
+        }}>
+          <button 
+            onClick={onToggleMiniMode}
+            aria-label="Toggle compact sidebar"
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'white',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <Menu size={20} />
+          </button>
         {!miniMode && (
           <span style={{
             fontWeight: 700,
@@ -310,7 +331,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         borderTop: '1px solid rgba(255, 255, 255, 0.05)',
       }}>
         <div
+          role="button"
+          tabIndex={0}
           onClick={onLogout}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onLogout();
+            }
+          }}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -331,5 +360,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };

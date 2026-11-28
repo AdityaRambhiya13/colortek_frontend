@@ -194,8 +194,9 @@ try {
 axios.defaults.withCredentials = true;
 
 // Configure standard axios instance
-const apiClient = axios.create({
+export const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -204,7 +205,8 @@ const apiClient = axios.create({
 
 // Helper: read a cookie value by name (works since csrf_token is NOT httponly)
 const getCookieValue = (name: string): string | null => {
-  const match = document.cookie.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]*)'));
+  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = document.cookie.match(new RegExp('(?:^|;\\s*)' + escapedName + '=([^;]*)'));
   return match ? decodeURIComponent(match[1]) : null;
 };
 
@@ -217,7 +219,7 @@ apiClient.interceptors.request.use(
       csrfToken = getCookieValue('csrf_token');
       if (csrfToken) sessionStorage.setItem('csrf_token', csrfToken);
     }
-    if (csrfToken && config.method && ['post', 'put', 'delete', 'patch'].includes(config.method)) {
+    if (csrfToken && config.method && ['post', 'put', 'delete', 'patch'].includes(config.method.toLowerCase())) {
       config.headers['X-CSRF-Token'] = csrfToken;
 
       // Update CSRF token in payload body if it exists
@@ -270,7 +272,7 @@ apiClient.interceptors.request.use(
 
 // Track if a token refresh is already in progress (prevent parallel refresh loops)
 let _isRefreshing = false;
-let _refreshQueue: Array<(token: string) => void> = [];
+let _refreshQueue: Array<{ resolve: (val: unknown) => void; reject: (err: unknown) => void }> = [];
 
 // Axios Response Interceptor: Automatically retry 401s with a token refresh
 apiClient.interceptors.response.use(
@@ -280,15 +282,19 @@ apiClient.interceptors.response.use(
     // If 401 and not a retry and not the refresh/logout endpoints themselves
     if (
       error.response?.status === 401 &&
+      originalRequest &&
       !originalRequest._retry &&
       !originalRequest.url?.includes('/auth/refresh') &&
       !originalRequest.url?.includes('/auth/logout')
     ) {
       originalRequest._retry = true;
       if (_isRefreshing) {
-        // Queue this request until the ongoing refresh completes
-        return new Promise((resolve) => {
-          _refreshQueue.push(() => resolve(apiClient(originalRequest)));
+        // Queue this request until the ongoing refresh completes or fails
+        return new Promise((resolve, reject) => {
+          _refreshQueue.push({
+            resolve: () => resolve(apiClient(originalRequest)),
+            reject: (err) => reject(err),
+          });
         });
       }
       _isRefreshing = true;
@@ -296,18 +302,22 @@ apiClient.interceptors.response.use(
         const refreshResp = await axios.post(
           `${API_BASE_URL}/auth/refresh`,
           {},
-          { withCredentials: true }
+          { withCredentials: true, timeout: 15000 }
         );
         const { csrf_token } = refreshResp.data;
         if (csrf_token) sessionStorage.setItem('csrf_token', csrf_token);
         
         // Flush queued requests
-        _refreshQueue.forEach((cb) => cb(csrf_token));
+        const queued = _refreshQueue;
         _refreshQueue = [];
+        queued.forEach(({ resolve }) => resolve(csrf_token));
         
         // Retry original request
         return apiClient(originalRequest);
-      } catch {
+      } catch (refreshError) {
+        const queued = _refreshQueue;
+        _refreshQueue = [];
+        queued.forEach(({ reject }) => reject(refreshError));
         // Refresh failed — preserve username cache and product list, then force re-login
         const cachedUsername = sessionStorage.getItem('username_cache');
         const cachedProducts = sessionStorage.getItem('available_products');
@@ -368,13 +378,16 @@ const handleResponse = async <T>(promise: Promise<any>): Promise<[boolean, T | s
 export const AuthAPI = {
   pingServer: async () => {
     try {
-      await fetch(`${API_BASE_URL}/health`);
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(10000)
+        : undefined;
+      await fetch(`${API_BASE_URL}/health`, signal ? { signal } : undefined);
     } catch {
       // Ignore background ping errors
     }
   },
   getGeofenceConfig: async () => {
-    return handleResponse<GeofenceConfig>(axios.get(`${API_BASE_URL}/auth/geofence-config`));
+    return handleResponse<GeofenceConfig>(axios.get(`${API_BASE_URL}/auth/geofence-config`, { timeout: 15000 }));
   },
 
   getUserProducts: async (username: string, password: string, coords?: { lat: number; lng: number } | null) => {
@@ -421,8 +434,7 @@ export const AuthAPI = {
       sessionStorage.setItem('product_name_cache', productName);
       const isUserAdmin = Boolean(
         data.is_admin === true || 
-        (Array.isArray(data.roles) && (data.roles.includes('admin') || data.roles.includes('all'))) ||
-        sessionStorage.getItem('is_admin') === 'true'
+        (Array.isArray(data.roles) && (data.roles.includes('admin') || data.roles.includes('all')))
       );
       if (isUserAdmin) {
         sessionStorage.setItem('is_admin', 'true');
@@ -444,6 +456,7 @@ export const AuthAPI = {
     const [success, data] = await handleResponse<any>(
       axios.post(`${API_BASE_URL}/auth/admin-login`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 15000,
       })
     );
 
@@ -481,8 +494,7 @@ export const AuthAPI = {
       sessionStorage.setItem('active_view', 'welcome');
       const isUserAdmin = Boolean(
         data.is_admin === true || 
-        (Array.isArray(data.roles) && (data.roles.includes('admin') || data.roles.includes('all'))) ||
-        sessionStorage.getItem('is_admin') === 'true'
+        (Array.isArray(data.roles) && (data.roles.includes('admin') || data.roles.includes('all')))
       );
       if (isUserAdmin) {
         sessionStorage.setItem('is_admin', 'true');
@@ -498,7 +510,7 @@ export const AuthAPI = {
   checkAdminStatus: async (username: string) => {
      
     return handleResponse<{ username: string; is_admin: boolean }>(
-      axios.get(`${API_BASE_URL}/auth/check-admin-status`, { params: { username } })
+      axios.get(`${API_BASE_URL}/auth/check-admin-status`, { params: { username }, timeout: 15000 })
     );
   },
 
@@ -527,7 +539,7 @@ export const AuthAPI = {
   // Silently refresh the access token using the HttpOnly refresh_token cookie
   refreshSession: async (): Promise<boolean> => {
     try {
-      const resp = await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true });
+      const resp = await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, timeout: 15000 });
       if (resp.data?.csrf_token) {
         sessionStorage.setItem('csrf_token', resp.data.csrf_token);
       }

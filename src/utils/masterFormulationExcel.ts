@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import type ExcelJS from 'exceljs';
 
 export interface MasterExcelParams {
   docNo?: string;
@@ -94,6 +94,8 @@ const formatDate = (val?: string) => {
 };
 
 export const generateAndDownloadMasterFormulationExcel = async (params: MasterExcelParams) => {
+  const ExcelJSModule = await import('exceljs');
+  const ExcelJS = ExcelJSModule.default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Colortek CMS';
   wb.lastModifiedBy = 'Colortek CMS';

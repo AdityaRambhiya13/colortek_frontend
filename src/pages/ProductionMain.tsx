@@ -2224,90 +2224,92 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     }
   };
 
+  const fgListRef = useRef(fgList);
+  useEffect(() => { fgListRef.current = fgList; }, [fgList]);
+
   const updateFgCell = (idx: number, field: string, val: string) => {
-    setFgList(prev => {
-      const updated = [...prev];
-      while (updated.length <= idx) {
-        updated.push({
-          particulars: '',
-          batch_no: '',
-          date: '',
-          qty_in_kgs_ltr: '',
-          production: '',
-          total: 0,
-          dispatch: '',
-          balance: 0,
-          allotment: '',
-          location: '',
-          remarks: ''
-        });
-      }
+    const prev = fgListRef.current;
+    const updated = [...prev];
+    while (updated.length <= idx) {
+      updated.push({
+        particulars: '',
+        batch_no: '',
+        date: '',
+        qty_in_kgs_ltr: '',
+        production: '',
+        total: 0,
+        dispatch: '',
+        balance: 0,
+        allotment: '',
+        location: '',
+        remarks: ''
+      });
+    }
 
-      const row = { ...updated[idx], [field]: val };
-      if (['particulars', 'batch_no', 'allotment', 'location', 'remarks'].includes(field)) {
-        row[field] = val.toUpperCase();
-      }
-      
-      const qty = parseFloat(String(row.qty_in_kgs_ltr)) || 0;
-      const prod = parseFloat(String(row.production)) || 0;
-      const total = qty + prod;
-      const disp = parseFloat(String(row.dispatch)) || 0;
-      const bal = total - disp;
+    const row = { ...updated[idx], [field]: val };
+    if (['particulars', 'batch_no', 'allotment', 'location', 'remarks'].includes(field)) {
+      row[field] = val.toUpperCase();
+    }
 
-      row.total = total;
-      row.balance = bal;
-      updated[idx] = row;
+    const qty = parseFloat(String(row.qty_in_kgs_ltr)) || 0;
+    const prod = parseFloat(String(row.production)) || 0;
+    const total = qty + prod;
+    const disp = parseFloat(String(row.dispatch)) || 0;
+    const bal = total - disp;
 
-      const rowKey = row.id ? String(row.id) : `new_row_${idx}`;
-      const timerKey = `fg_save_${rowKey}`;
-      if (debounceTimers.current[timerKey]) clearTimeout(debounceTimers.current[timerKey]);
-      debounceTimers.current[timerKey] = window.setTimeout(async () => {
-        if (!row.particulars && row.id) {
-          const [delSuccess] = await FinishGoodAPI.saveEntries(productName, [], [Number(row.id)]);
-          if (delSuccess) {
+    row.total = total;
+    row.balance = bal;
+    updated[idx] = row;
+    fgListRef.current = updated;
+    setFgList(updated);
+
+    const rowKey = row.id ? String(row.id) : `new_row_${idx}`;
+    const timerKey = `fg_save_${rowKey}`;
+    if (debounceTimers.current[timerKey]) clearTimeout(debounceTimers.current[timerKey]);
+    debounceTimers.current[timerKey] = window.setTimeout(async () => {
+      if (!row.particulars && row.id) {
+        const [delSuccess] = await FinishGoodAPI.saveEntries(productName, [], [Number(row.id)]);
+        if (delSuccess) {
+          setFgList(current => {
+            const currUpdated = [...current];
+            if (currUpdated[idx]) {
+              currUpdated[idx] = { ...currUpdated[idx], id: undefined };
+            }
+            return currUpdated;
+          });
+        }
+      } else if (row.particulars) {
+        const payloadRow = {
+          id: row.id || null,
+          product: row.particulars,
+          batch_no: row.batch_no || '',
+          date: row.date || '',
+          qty_in_kgs_ltr: String(row.qty_in_kgs_ltr || '0'),
+          production: String(row.production || '0'),
+          total: String(row.total || '0'),
+          dispatch: String(row.dispatch || '0'),
+          balance: String(row.balance || '0'),
+          allotment: row.allotment || '',
+          location: row.location || '',
+          remarks: row.remarks || ''
+        };
+
+        const [saveSuccess, response] = await FinishGoodAPI.saveSingleEntry(productName, payloadRow);
+        if (saveSuccess && response && typeof response !== 'string') {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const res: any = response;
+          if (res.new_id) {
             setFgList(current => {
               const currUpdated = [...current];
               if (currUpdated[idx]) {
-                currUpdated[idx] = { ...currUpdated[idx], id: undefined };
+                currUpdated[idx] = { ...currUpdated[idx], id: res.new_id };
               }
               return currUpdated;
             });
           }
-        } else if (row.particulars) {
-          const payloadRow = {
-            id: row.id || null,
-            product: row.particulars,
-            batch_no: row.batch_no || '',
-            date: row.date || '',
-            qty_in_kgs_ltr: String(row.qty_in_kgs_ltr || '0'),
-            production: String(row.production || '0'),
-            total: String(row.total || '0'),
-            dispatch: String(row.dispatch || '0'),
-            balance: String(row.balance || '0'),
-            allotment: row.allotment || '',
-            location: row.location || '',
-            remarks: row.remarks || ''
-          };
-
-          const [saveSuccess, response] = await FinishGoodAPI.saveSingleEntry(productName, payloadRow);
-          if (saveSuccess && response && typeof response !== 'string') {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const res: any = response;
-            if (res.new_id) {
-              setFgList(current => {
-                const currUpdated = [...current];
-                if (currUpdated[idx]) {
-                  currUpdated[idx] = { ...currUpdated[idx], id: res.new_id };
-                }
-                return currUpdated;
-              });
-            }
-          }
         }
-      }, 1200);
-
-      return updated;
-    });
+      }
+    }, 1200);
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2979,90 +2981,92 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     }
   }, [activeSubView]);
 
+  const rmsListRef = useRef(rmsList);
+  useEffect(() => { rmsListRef.current = rmsList; }, [rmsList]);
+
   const updateRmsCell = (idx: number, field: string, val: string) => {
-    setRmsList(prev => {
-      const updated = [...prev];
-      while (updated.length <= idx) {
-        updated.push({
-          particulars: '',
-          batch_no: '',
-          date: '',
-          qty_in_kgs_ltr: '',
-          production: '',
-          total: 0,
-          dispatch: '',
-          balance: 0,
-          allotment: '',
-          location: '',
-          remarks: ''
-        });
-      }
+    const prev = rmsListRef.current;
+    const updated = [...prev];
+    while (updated.length <= idx) {
+      updated.push({
+        particulars: '',
+        batch_no: '',
+        date: '',
+        qty_in_kgs_ltr: '',
+        production: '',
+        total: 0,
+        dispatch: '',
+        balance: 0,
+        allotment: '',
+        location: '',
+        remarks: ''
+      });
+    }
 
-      const row = { ...updated[idx], [field]: val };
-      if (['particulars', 'batch_no', 'allotment', 'location', 'remarks'].includes(field)) {
-        row[field] = val.toUpperCase();
-      }
-      
-      const qty = parseFloat(String(row.qty_in_kgs_ltr)) || 0;
-      const prod = parseFloat(String(row.production)) || 0;
-      const total = qty + prod;
-      const disp = parseFloat(String(row.dispatch)) || 0;
-      const bal = total - disp;
+    const row = { ...updated[idx], [field]: val };
+    if (['particulars', 'batch_no', 'allotment', 'location', 'remarks'].includes(field)) {
+      row[field] = val.toUpperCase();
+    }
 
-      row.total = total;
-      row.balance = bal;
-      updated[idx] = row;
+    const qty = parseFloat(String(row.qty_in_kgs_ltr)) || 0;
+    const prod = parseFloat(String(row.production)) || 0;
+    const total = qty + prod;
+    const disp = parseFloat(String(row.dispatch)) || 0;
+    const bal = total - disp;
 
-      const rowKey = row.id ? String(row.id) : `rms_row_${idx}`;
-      const timerKey = `rms_save_${rowKey}`;
-      if (debounceTimers.current[timerKey]) clearTimeout(debounceTimers.current[timerKey]);
-      debounceTimers.current[timerKey] = window.setTimeout(async () => {
-        if (!row.particulars && row.id) {
-          const [delSuccess] = await RMStockAPI.saveEntries(productName, [], [Number(row.id)]);
-          if (delSuccess) {
+    row.total = total;
+    row.balance = bal;
+    updated[idx] = row;
+    rmsListRef.current = updated;
+    setRmsList(updated);
+
+    const rowKey = row.id ? String(row.id) : `rms_row_${idx}`;
+    const timerKey = `rms_save_${rowKey}`;
+    if (debounceTimers.current[timerKey]) clearTimeout(debounceTimers.current[timerKey]);
+    debounceTimers.current[timerKey] = window.setTimeout(async () => {
+      if (!row.particulars && row.id) {
+        const [delSuccess] = await RMStockAPI.saveEntries(productName, [], [Number(row.id)]);
+        if (delSuccess) {
+          setRmsList(current => {
+            const currUpdated = [...current];
+            if (currUpdated[idx]) {
+              currUpdated[idx] = { ...currUpdated[idx], id: undefined };
+            }
+            return currUpdated;
+          });
+        }
+      } else if (row.particulars) {
+        const payloadRow = {
+          id: row.id || null,
+          product: row.particulars,
+          batch_no: row.batch_no || '',
+          date: row.date || '',
+          qty_in_kgs_ltr: String(row.qty_in_kgs_ltr || '0'),
+          production: String(row.production || '0'),
+          total: String(row.total || '0'),
+          dispatch: String(row.dispatch || '0'),
+          balance: String(row.balance || '0'),
+          allotment: row.allotment || '',
+          location: row.location || '',
+          remarks: row.remarks || ''
+        };
+
+        const [saveSuccess, response] = await RMStockAPI.saveSingleEntry(productName, payloadRow);
+        if (saveSuccess && response && typeof response !== 'string') {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const res: any = response;
+          if (res.new_id) {
             setRmsList(current => {
               const currUpdated = [...current];
               if (currUpdated[idx]) {
-                currUpdated[idx] = { ...currUpdated[idx], id: undefined };
+                currUpdated[idx] = { ...currUpdated[idx], id: res.new_id };
               }
               return currUpdated;
             });
           }
-        } else if (row.particulars) {
-          const payloadRow = {
-            id: row.id || null,
-            product: row.particulars,
-            batch_no: row.batch_no || '',
-            date: row.date || '',
-            qty_in_kgs_ltr: String(row.qty_in_kgs_ltr || '0'),
-            production: String(row.production || '0'),
-            total: String(row.total || '0'),
-            dispatch: String(row.dispatch || '0'),
-            balance: String(row.balance || '0'),
-            allotment: row.allotment || '',
-            location: row.location || '',
-            remarks: row.remarks || ''
-          };
-
-          const [saveSuccess, response] = await RMStockAPI.saveSingleEntry(productName, payloadRow);
-          if (saveSuccess && response && typeof response !== 'string') {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const res: any = response;
-            if (res.new_id) {
-              setRmsList(current => {
-                const currUpdated = [...current];
-                if (currUpdated[idx]) {
-                  currUpdated[idx] = { ...currUpdated[idx], id: res.new_id };
-                }
-                return currUpdated;
-              });
-            }
-          }
         }
-      }, 1200);
-
-      return updated;
-    });
+      }
+    }, 1200);
   };
 
   const handleRmsRecalculate = async () => {
@@ -3372,26 +3376,29 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     setMrqRows(prev => {
       const updated = [...prev];
       updated[idx] = { ...updated[idx], [field]: val };
-      const meaningfulEntries = updated.filter(r => 
-        r.department?.trim() || 
-        r.date?.trim() || 
-        r.product_or_material?.trim() || 
-        r.quantity?.trim() || 
-        r.expected_date?.trim() || 
-        r.remarks?.trim() || 
-        r.purpose?.trim() || 
-        r.indented_by?.trim() || 
-        r.verified_by?.trim() || 
-        r.approved_by?.trim()
-      );
-      if (meaningfulEntries.length > 0) {
-        localStorage.setItem('mrq_autosave_data', JSON.stringify(meaningfulEntries));
-      } else {
-        localStorage.removeItem('mrq_autosave_data');
-      }
       return updated;
     });
   };
+
+  useEffect(() => {
+    const meaningfulEntries = mrqRows.filter(r =>
+      r.department?.trim() ||
+      r.date?.trim() ||
+      r.product_or_material?.trim() ||
+      r.quantity?.trim() ||
+      r.expected_date?.trim() ||
+      r.remarks?.trim() ||
+      r.purpose?.trim() ||
+      r.indented_by?.trim() ||
+      r.verified_by?.trim() ||
+      r.approved_by?.trim()
+    );
+    if (meaningfulEntries.length > 0) {
+      localStorage.setItem('mrq_autosave_data', JSON.stringify(meaningfulEntries));
+    } else {
+      localStorage.removeItem('mrq_autosave_data');
+    }
+  }, [mrqRows]);
 
   const handleMrqSave = async () => {
     const entriesToSave = mrqRows.filter(r => r.department?.trim() || r.product_or_material?.trim()).map(r => ({
@@ -3517,22 +3524,25 @@ export const ProductionMain: React.FC<ProductionMainProps> = ({ activeSubView, o
     setRjmRows(prev => {
       const updated = [...prev];
       updated[idx] = { ...updated[idx], [field]: val };
-      const meaningfulEntries = updated.filter(r =>
-        r.customer_name?.trim() ||
-        r.product_name?.trim() ||
-        r.return_date?.trim() ||
-        r.replacement_date?.trim() ||
-        r.kgs?.trim() ||
-        r.remarks?.trim()
-      );
-      if (meaningfulEntries.length > 0) {
-        localStorage.setItem('rjm_autosave_data', JSON.stringify(meaningfulEntries));
-      } else {
-        localStorage.removeItem('rjm_autosave_data');
-      }
       return updated;
     });
   };
+
+  useEffect(() => {
+    const meaningfulEntries = rjmRows.filter(r =>
+      r.customer_name?.trim() ||
+      r.product_name?.trim() ||
+      r.return_date?.trim() ||
+      r.replacement_date?.trim() ||
+      r.kgs?.trim() ||
+      r.remarks?.trim()
+    );
+    if (meaningfulEntries.length > 0) {
+      localStorage.setItem('rjm_autosave_data', JSON.stringify(meaningfulEntries));
+    } else {
+      localStorage.removeItem('rjm_autosave_data');
+    }
+  }, [rjmRows]);
 
   const handleRjmSave = async () => {
     const entriesToSave = rjmRows.filter(r => r.customer_name?.trim() || r.product_name?.trim()).map(r => ({

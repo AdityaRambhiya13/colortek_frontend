@@ -1,22 +1,109 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { InternalAxiosRequestConfig } from 'axios';
+import { apiClient, AuthAPI } from '../services/api';
 
-describe('API Resilience & Request Validation', () => {
-  it('should correctly format request params and handle timeout limits', () => {
-    const timeout = 15000;
-    expect(timeout).toBeGreaterThan(5000);
+describe('API Client & Auth Resilience (Real Module)', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    document.cookie = 'csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
   });
 
-  it('should back off exponentially on network glitch', async () => {
-    const delays: number[] = [];
-    const simulateRetry = (attempt: number) => {
-      const delay = attempt * 800;
-      delays.push(delay);
-      return delay;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    apiClient.defaults.adapter = undefined;
+  });
+
+  it('configures apiClient with a 30s default timeout and withCredentials', () => {
+    expect(apiClient.defaults.timeout).toBe(30000);
+    expect(apiClient.defaults.withCredentials).toBe(true);
+  });
+
+  it('attaches X-CSRF-Token on lowercase and uppercase mutating HTTP methods from sessionStorage', async () => {
+    sessionStorage.setItem('csrf_token', 'tok-csrf-123');
+    const capturedHeaders: Array<string | undefined> = [];
+
+    apiClient.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      capturedHeaders.push(String(config.headers?.['X-CSRF-Token'] ?? ''));
+      return {
+        data: { ok: true },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
     };
 
-    simulateRetry(1);
-    simulateRetry(2);
+    await apiClient.post('/test/post', { a: 1 });
+    await apiClient.put('/test/put', { a: 1 });
+    await apiClient.delete('/test/delete');
+    await apiClient.patch('/test/patch', { a: 1 });
+    await apiClient.request({ method: 'POST', url: '/test/upper' });
+    await apiClient.get('/test/get');
 
-    expect(delays).toEqual([800, 1600]);
+    expect(capturedHeaders.slice(0, 5)).toEqual([
+      'tok-csrf-123',
+      'tok-csrf-123',
+      'tok-csrf-123',
+      'tok-csrf-123',
+      'tok-csrf-123',
+    ]);
+    // GET must not attach CSRF header unnecessarily
+    expect(capturedHeaders[5]).toBe('');
+  });
+
+  it('clears sticky is_admin flag when a non-admin user logs in or switches product', async () => {
+    // Seed sticky admin state from prior session
+    sessionStorage.setItem('is_admin', 'true');
+    const axiosPostSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: {
+        csrf_token: 'new-csrf',
+        roles: ['production', 'qc'],
+        is_admin: false,
+      },
+    } as never);
+
+    const [switchOk] = await AuthAPI.switchProduct('prod_b');
+    expect(switchOk).toBe(true);
+    expect(axiosPostSpy).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('is_admin')).toBeNull();
+    expect(sessionStorage.getItem('product_name')).toBe('prod_b');
+    expect(sessionStorage.getItem('user_roles')).toBe('production,qc');
+  });
+
+  it('rejects queued 401 requests cleanly when silent /auth/refresh fails', async () => {
+    const axios = (await import('axios')).default;
+    const origLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { href: 'http://localhost/' },
+    });
+
+    vi.spyOn(axios, 'post').mockRejectedValueOnce(new Error('Refresh expired'));
+
+    let callCount = 0;
+    apiClient.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      callCount += 1;
+      const err = new Error('Unauthorized') as Error & {
+        config: InternalAxiosRequestConfig;
+        response: { status: number; data: { detail: string } };
+      };
+      err.config = config;
+      err.response = { status: 401, data: { detail: 'Expired' } };
+      throw err;
+    };
+
+    try {
+      const p1 = apiClient.get('/protected/one');
+      const p2 = apiClient.get('/protected/two');
+      const results = await Promise.allSettled([p1, p2]);
+      expect(results[0].status).toBe('rejected');
+      expect(results[1].status).toBe('rejected');
+      expect(callCount).toBe(2);
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: origLocation,
+      });
+    }
   });
 });

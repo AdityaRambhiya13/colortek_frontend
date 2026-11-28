@@ -1929,7 +1929,7 @@ export const RdMain: React.FC<RdMainProps> = ({ activeSubView, onShowToast }) =>
                         const recReportDate = String(rec.report_date || '');
                         return (
                           <div 
-                            key={idx}
+                            key={recBatchNo || idx}
                             onClick={() => handleSelectBatch(recBatchNo)}
                             className="interactive"
                             style={{

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, LogOut, CheckCircle2, AlertTriangle, Info, Home, ShieldAlert } from 'lucide-react';
+import { Bell, LogOut, CheckCircle2, AlertTriangle, Info, Home, ShieldAlert, Menu } from 'lucide-react';
 
 
 import { NotificationsAPI } from '../services/api';
@@ -10,6 +10,7 @@ interface HeaderProps {
   onThemeToggle: () => void;
   theme: 'light' | 'dark';
   onLogout: () => void;
+  onToggleMobileSidebar?: () => void;
 }
 
 interface HeaderNotification {
@@ -30,6 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
   onChangeView,
   theme,
   onLogout,
+  onToggleMobileSidebar,
 }) => {
   const [notifications, setNotifications] = useState<HeaderNotification[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -39,28 +41,21 @@ export const Header: React.FC<HeaderProps> = ({
   const notificationsRef = useRef<HTMLDivElement>(null);
   const complaintsRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+  const isFetchingNotifRef = useRef(false);
 
   const username = sessionStorage.getItem('username') || 'User';
   const productName = sessionStorage.getItem('product_name') || 'No Workspace Selected';
 
-  // Filter complaints vs regular notifications
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const complaintNotifications = notifications.filter((notif: any) => 
-    (notif.target_role || '').toLowerCase().includes('complaint') || 
+  const isComplaintNotif = (notif: HeaderNotification) =>
+    (notif.target_role || '').toLowerCase().includes('complaint') ||
     (notif.title || '').toLowerCase().includes('complaint') ||
-    (notif.message || '').toLowerCase().includes('complaint')
-  );
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const complaintUnreadCount = complaintNotifications.filter((notif: any) => !notif.seen).length;
+    (notif.message || '').toLowerCase().includes('complaint');
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const regularNotifications = notifications.filter((notif: any) => 
-    !((notif.target_role || '').toLowerCase().includes('complaint') || 
-      (notif.title || '').toLowerCase().includes('complaint') ||
-      (notif.message || '').toLowerCase().includes('complaint'))
-  );
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const regularUnreadCount = regularNotifications.filter((notif: any) => !notif.seen).length;
+  const complaintNotifications = notifications.filter(isComplaintNotif);
+  const complaintUnreadCount = complaintNotifications.filter((notif) => !notif.seen).length;
+
+  const regularNotifications = notifications.filter((notif) => !isComplaintNotif(notif));
+  const regularUnreadCount = regularNotifications.filter((notif) => !notif.seen).length;
 
   const getTypeClass = (type: string) => {
     const t = (type || '').toLowerCase().trim();
@@ -94,30 +89,30 @@ export const Header: React.FC<HeaderProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve().then(async () => {
-      const [success, data] = await NotificationsAPI.getNotifications();
-      if (!cancelled && success && Array.isArray(data)) {
-        setNotifications(data);
+    const load = async () => {
+      if (isFetchingNotifRef.current || cancelled) return;
+      isFetchingNotifRef.current = true;
+      try {
+        const [success, data] = await NotificationsAPI.getNotifications();
+        if (!cancelled && success && Array.isArray(data)) {
+          setNotifications(data);
+        }
+      } finally {
+        isFetchingNotifRef.current = false;
       }
-    });
+    };
+
+    void load();
     // Poll notifications every 15 seconds
     const interval = setInterval(() => {
       if (!cancelled) {
-        void NotificationsAPI.getNotifications().then(([success, data]) => {
-          if (!cancelled && success && Array.isArray(data)) {
-            setNotifications(data);
-          }
-        });
+        void load();
       }
     }, 15000);
 
     const handleRefresh = () => {
       if (!cancelled) {
-        void NotificationsAPI.getNotifications().then(([success, data]) => {
-          if (!cancelled && success && Array.isArray(data)) {
-            setNotifications(data);
-          }
-        });
+        void load();
       }
     };
     window.addEventListener('refresh-notifications', handleRefresh);
@@ -148,17 +143,14 @@ export const Header: React.FC<HeaderProps> = ({
 
   const markRegularAsSeen = async () => {
     const unseenIds = regularNotifications
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .filter((n: any) => !n.seen)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .map((n: any) => n.id);
+      .filter((n) => !n.seen && n.id !== undefined && Number.isFinite(Number(n.id)))
+      .map((n) => Number(n.id));
 
     if (unseenIds.length > 0) {
       const [success] = await NotificationsAPI.markNotificationsSeen(unseenIds);
       if (success) {
         setNotifications(prev =>
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          prev.map((n: any) => unseenIds.includes(n.id) ? { ...n, seen: true } : n)
+          prev.map((n) => (n.id !== undefined && unseenIds.includes(Number(n.id))) ? { ...n, seen: true } : n)
         );
       }
     }
@@ -166,17 +158,14 @@ export const Header: React.FC<HeaderProps> = ({
 
   const markComplaintsAsSeen = async () => {
     const unseenIds = complaintNotifications
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .filter((n: any) => !n.seen)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .map((n: any) => n.id);
+      .filter((n) => !n.seen && n.id !== undefined && Number.isFinite(Number(n.id)))
+      .map((n) => Number(n.id));
 
     if (unseenIds.length > 0) {
       const [success] = await NotificationsAPI.markNotificationsSeen(unseenIds);
       if (success) {
         setNotifications(prev =>
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          prev.map((n: any) => unseenIds.includes(n.id) ? { ...n, seen: true } : n)
+          prev.map((n) => (n.id !== undefined && unseenIds.includes(Number(n.id))) ? { ...n, seen: true } : n)
         );
       }
     }
@@ -186,6 +175,16 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="header-bar">
       {/* Title & View Indicator */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+        {onToggleMobileSidebar && (
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            aria-label="Toggle navigation menu"
+            onClick={onToggleMobileSidebar}
+          >
+            <Menu size={18} />
+          </button>
+        )}
         <h2 style={{ fontSize: '1.25rem', fontWeight: 600, margin: 0 }}>
           {currentView === 'welcome'
             ? `Welcome, ${username}`
@@ -247,6 +246,7 @@ export const Header: React.FC<HeaderProps> = ({
             }} 
             className={`header-icon-btn ${showComplaintNotifications ? 'active-bell' : ''} ${complaintUnreadCount > 0 ? 'complaints-bell-blinking' : ''}`}
             title="Complaints Alerts"
+            aria-label="Complaints Alerts"
             style={{ 
               border: complaintUnreadCount > 0 ? '1px solid rgba(239, 68, 68, 0.4)' : undefined
             }}
@@ -343,6 +343,7 @@ export const Header: React.FC<HeaderProps> = ({
             }} 
             className={`header-icon-btn ${showNotifications ? 'active-bell' : ''}`}
             title="General Notifications"
+            aria-label="General Notifications"
           >
             <Bell size={18} />
             {regularUnreadCount > 0 && (
@@ -431,12 +432,16 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Profile Card Menu */}
         <div style={{ position: 'relative' }} ref={profileRef}>
-          <div 
+          <button
+            type="button"
+            aria-label="User profile menu"
+            aria-expanded={showProfileMenu}
             onClick={() => setShowProfileMenu(!showProfileMenu)}
             style={{
               width: '36px',
               height: '36px',
               borderRadius: '50%',
+              border: 'none',
               background: 'var(--primary-gradient)',
               color: 'white',
               display: 'flex',
@@ -448,7 +453,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
           >
             {username.charAt(0).toUpperCase()}
-          </div>
+          </button>
 
           {showProfileMenu && (
             <div className="glass-card animated-fade" style={{

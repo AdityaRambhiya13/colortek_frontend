@@ -322,7 +322,11 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
   };
 
   useEffect(() => {
-    loadMasterList();
+    const delay = searchTerm ? 250 : 0;
+    const timer = window.setTimeout(() => {
+      void loadMasterList();
+    }, delay);
+    return () => window.clearTimeout(timer);
   }, [fromDate, toDate, searchTerm, viewMode]);
 
   // Load detailed specifications
@@ -500,6 +504,92 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
     }
   };
 
+  const buildFormulationUpdatePayload = (
+    currentInv: MasterInventoryItem[],
+    p: {
+      docNo: string; reviewNo: string; reviewDate: string; issueNo: string; issueDate: string;
+      customerName: string; refNo: string; formulaDate: string; formProductName: string;
+      density: string; viscosity: string; refBookNo: string; packaging: string;
+      date: string; time: string; ratio: string; filtration: string;
+      remarks: string; sender: string; approval: string; grams: string;
+    }
+  ) => {
+    const cleanProdName = (viewMode === 'lab_master_formulation' && p.formProductName ? p.formProductName.trim() : '') || productName;
+    const updatedForm = {
+      ...(detailData?.form || {}),
+      product_name: cleanProdName,
+      'PRODUCT NAME': cleanProdName,
+      'product': cleanProdName,
+      doc_no: p.docNo,
+      'DOC #': p.docNo,
+      review_no: p.reviewNo,
+      'REVIEW': p.reviewNo,
+      review_date: p.reviewDate,
+      'REVIEW DATE': p.reviewDate,
+      issue_no: p.issueNo,
+      'ISSUE': p.issueNo,
+      issue_date: p.issueDate,
+      'ISSUE DATE': p.issueDate,
+      customer_name: p.customerName,
+      'CUSTOMER NAME': p.customerName,
+      ref_no: p.refNo,
+      'REF NO': p.refNo,
+      formula_date: p.formulaDate,
+      'FORMULA DATE': p.formulaDate,
+      'REF BOOK NO': p.refBookNo,
+      'ref_book_no': p.refBookNo,
+      remarks: p.remarks,
+      sender: p.sender,
+      approval: p.approval,
+      packaging: p.packaging,
+      viscosity: p.viscosity,
+      density: p.density,
+      ratio: p.ratio,
+      filtration: p.filtration,
+      date: p.date,
+      time: p.time,
+      'QUANTITY (Grams)': p.grams,
+      image_references: attachedImages
+    };
+    const updatedPayload = {
+      form: updatedForm,
+      product_name: cleanProdName,
+      new_product_name: cleanProdName,
+      inventory: currentInv.map(item => ({
+        material: item.material || item.raw_material || '',
+        qty: item.qty || 0,
+        percent: item.percent || '',
+        final_qty: item.final_qty || '',
+        rounded_qty: item.rounded_qty || '',
+        remarks: item.remarks || ''
+      })),
+      tests: detailData?.tests || [],
+      image_references: attachedImages,
+      grams: parseFloat(p.grams) || 100.0,
+      doc_no: p.docNo,
+      review_no: p.reviewNo,
+      review_date: p.reviewDate,
+      issue_no: p.issueNo,
+      issue_date: p.issueDate,
+      customer_name: p.customerName,
+      ref_no: p.refNo,
+      formula_date: p.formulaDate,
+      date: p.date,
+      time: p.time,
+      ref_book_no: p.refBookNo,
+      packaging: p.packaging,
+      viscosity: p.viscosity,
+      density: p.density,
+      ratio: p.ratio,
+      filtration: p.filtration,
+      remarks: p.remarks,
+      sender: p.sender,
+      approval: p.approval
+    };
+    const targetProdToUpdate = (viewMode === 'lab_master_formulation' && p.formProductName ? p.formProductName.trim() : '') || detailData?.product_name || productName;
+    return { updatedPayload, targetProdToUpdate };
+  };
+
   // Unified debounced autosave matching 1500ms debounce in mf.py
   const triggerAutosave = (
     currentInv = localInventory,
@@ -515,83 +605,7 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
     
     autosaveTimer.current = window.setTimeout(async () => {
       if (!selectedBatch || !detailData) return;
-      
-      const cleanProdName = (viewMode === 'lab_master_formulation' && currentParams.formProductName ? currentParams.formProductName.trim() : '') || productName;
-
-      const updatedForm = {
-        ...(detailData.form || {}),
-        product_name: cleanProdName,
-        'PRODUCT NAME': cleanProdName,
-        'product': cleanProdName,
-        doc_no: currentParams.docNo,
-        'DOC #': currentParams.docNo,
-        review_no: currentParams.reviewNo,
-        'REVIEW': currentParams.reviewNo,
-        review_date: currentParams.reviewDate,
-        'REVIEW DATE': currentParams.reviewDate,
-        issue_no: currentParams.issueNo,
-        'ISSUE': currentParams.issueNo,
-        issue_date: currentParams.issueDate,
-        'ISSUE DATE': currentParams.issueDate,
-        customer_name: currentParams.customerName,
-        'CUSTOMER NAME': currentParams.customerName,
-        ref_no: currentParams.refNo,
-        'REF NO': currentParams.refNo,
-        formula_date: currentParams.formulaDate,
-        'FORMULA DATE': currentParams.formulaDate,
-        'REF BOOK NO': currentParams.refBookNo,
-        'ref_book_no': currentParams.refBookNo,
-        remarks: currentParams.remarks,
-        sender: currentParams.sender,
-        approval: currentParams.approval,
-        packaging: currentParams.packaging,
-        viscosity: currentParams.viscosity,
-        density: currentParams.density,
-        ratio: currentParams.ratio,
-        filtration: currentParams.filtration,
-        date: currentParams.date,
-        time: currentParams.time,
-        'QUANTITY (Grams)': currentParams.grams,
-        image_references: attachedImages
-      };
-
-      const updatedPayload = {
-        form: updatedForm,
-        product_name: cleanProdName,
-        new_product_name: cleanProdName,
-        inventory: currentInv.map(item => ({
-          material: item.material || item.raw_material || '',
-          qty: item.qty || 0,
-          percent: item.percent || '',
-          final_qty: item.final_qty || '',
-          rounded_qty: item.rounded_qty || '',
-          remarks: item.remarks || ''
-        })),
-        tests: detailData.tests || [],
-        image_references: attachedImages,
-        grams: parseFloat(currentParams.grams) || 100.0,
-        doc_no: currentParams.docNo,
-        review_no: currentParams.reviewNo,
-        review_date: currentParams.reviewDate,
-        issue_no: currentParams.issueNo,
-        issue_date: currentParams.issueDate,
-        customer_name: currentParams.customerName,
-        ref_no: currentParams.refNo,
-        formula_date: currentParams.formulaDate,
-        date: currentParams.date,
-        time: currentParams.time,
-        ref_book_no: currentParams.refBookNo,
-        packaging: currentParams.packaging,
-        viscosity: currentParams.viscosity,
-        density: currentParams.density,
-        ratio: currentParams.ratio,
-        filtration: currentParams.filtration,
-        remarks: currentParams.remarks,
-        sender: currentParams.sender,
-        approval: currentParams.approval
-      };
-      
-      const targetProdToUpdate = (viewMode === 'lab_master_formulation' && formProductName ? formProductName.trim() : '') || detailData?.product_name || productName;
+      const { updatedPayload, targetProdToUpdate } = buildFormulationUpdatePayload(currentInv, currentParams);
       const [success, resDataOrMsg] = await MasterFormulationAPI.updateBatch(targetProdToUpdate, selectedBatch, updatedPayload);
       if (success) {
         setAutosaveStatus('✓ Recipe changes saved automatically');
@@ -655,84 +669,13 @@ export const MasterFormulation: React.FC<MasterFormulationProps> = ({ viewMode, 
     if (autosaveTimer.current) {
       window.clearTimeout(autosaveTimer.current);
     }
-    
-    const cleanProdName = (viewMode === 'lab_master_formulation' && formProductName ? formProductName.trim() : '') || productName;
 
-    const updatedForm = {
-      ...(detailData.form || {}),
-      product_name: cleanProdName,
-      'PRODUCT NAME': cleanProdName,
-      'product': cleanProdName,
-      doc_no: docNo,
-      'DOC #': docNo,
-      review_no: reviewNo,
-      'REVIEW': reviewNo,
-      review_date: reviewDate,
-      'REVIEW DATE': reviewDate,
-      issue_no: issueNo,
-      'ISSUE': issueNo,
-      issue_date: issueDate,
-      'ISSUE DATE': issueDate,
-      customer_name: customerName,
-      'CUSTOMER NAME': customerName,
-      ref_no: refNo,
-      'REF NO': refNo,
-      formula_date: formulaDate,
-      'FORMULA DATE': formulaDate,
-      'REF BOOK NO': refBookNo,
-      'ref_book_no': refBookNo,
-      remarks,
-      sender,
-      approval,
-      packaging,
-      viscosity,
-      density,
-      ratio,
-      filtration,
-      date,
-      time,
-      'QUANTITY (Grams)': grams,
-      image_references: attachedImages
-    };
-
-    const updatedPayload = {
-      form: updatedForm,
-      product_name: cleanProdName,
-      new_product_name: cleanProdName,
-      inventory: localInventory.map(item => ({
-        material: item.material || item.raw_material || '',
-        qty: item.qty || 0,
-        percent: item.percent || '',
-        final_qty: item.final_qty || '',
-        rounded_qty: item.rounded_qty || '',
-        remarks: item.remarks || ''
-      })),
-      tests: detailData.tests || [],
-      image_references: attachedImages,
-      grams: parseFloat(grams) || 100.0,
-      doc_no: docNo,
-      review_no: reviewNo,
-      review_date: reviewDate,
-      issue_no: issueNo,
-      issue_date: issueDate,
-      customer_name: customerName,
-      ref_no: refNo,
-      formula_date: formulaDate,
-      date,
-      time,
-      ref_book_no: refBookNo,
-      packaging,
-      viscosity,
-      density,
-      ratio,
-      filtration,
-      remarks,
-      sender,
-      approval
-    };
+    const { updatedPayload, targetProdToUpdate } = buildFormulationUpdatePayload(localInventory, {
+      docNo, reviewNo, reviewDate, issueNo, issueDate, customerName, refNo, formulaDate, formProductName,
+      density, viscosity, refBookNo, packaging, date, time, ratio, filtration, remarks, sender, approval, grams
+    });
 
     setLoading(true);
-    const targetProdToUpdate = (viewMode === 'lab_master_formulation' && formProductName ? formProductName.trim() : '') || detailData?.product_name || productName;
     const [success, resDataOrMsg] = await MasterFormulationAPI.updateBatch(targetProdToUpdate, selectedBatch, updatedPayload);
     setLoading(false);
 

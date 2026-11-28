@@ -74,8 +74,8 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
   const [foundProductDb, setFoundProductDb] = useState('');
   const [saving, setSaving] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [customerFormulation, setCustomerFormulation] = useState<{rm: string, batchNo: string, qty: string}[]>(
-    Array(10).fill({ rm: '', batchNo: '', qty: '' })
+  const [customerFormulation, setCustomerFormulation] = useState<{rm: string, batchNo: string, qty: string}[]>(() =>
+    Array.from({ length: 10 }, () => ({ rm: '', batchNo: '', qty: '' }))
   );
   const [bypassMasterCheck, setBypassMasterCheck] = useState(false);
 
@@ -196,7 +196,7 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
       imagePreviews.forEach(p => URL.revokeObjectURL(p));
       setImageFiles([]); setImagePreviews([]);
       setBatchRefData(null); setFoundProductDb('');
-      setCustomerFormulation(Array(10).fill({ rm: '', batchNo: '', qty: '' }));
+      setCustomerFormulation(Array.from({ length: 10 }, () => ({ rm: '', batchNo: '', qty: '' })));
       setBypassMasterCheck(false);
     }
   };
@@ -274,7 +274,7 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
         imagePreviews.forEach(p => URL.revokeObjectURL(p));
         setImageFiles([]); setImagePreviews([]);
         setBatchRefData(null); setFoundProductDb('');
-        setCustomerFormulation(Array(10).fill({ rm: '', batchNo: '', qty: '' }));
+        setCustomerFormulation(Array.from({ length: 10 }, () => ({ rm: '', batchNo: '', qty: '' })));
       } else {
         onShowToast(`Move to Lab failed: ${data}`, 'error');
       }
@@ -583,6 +583,16 @@ export const ComplaintsMain: React.FC<ComplaintsMainProps> = ({ activeSubView, o
   }, [activeSubView]);
 
   // Debounced Batch Search for Complaint Registration
+  const imagePreviewsRef = useRef<string[]>([]);
+  useEffect(() => {
+    imagePreviewsRef.current = imagePreviews;
+  }, [imagePreviews]);
+  useEffect(() => {
+    return () => {
+      imagePreviewsRef.current.forEach(p => URL.revokeObjectURL(p));
+    };
+  }, []);
+
   useEffect(() => {
     if (bypassMasterCheck) return;
     const trimmed = batchNo.trim();

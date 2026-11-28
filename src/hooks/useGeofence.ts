@@ -42,6 +42,7 @@ export function useGeofence(enabled: boolean = true): GeofenceState {
   const watchIdRef = useRef<number | null>(null);
   const lastVerifiedInsideRef = useRef<number>(0);
   const consecutiveFailuresRef = useRef<number>(0);
+  const isRefreshingRef = useRef<boolean>(false);
 
   const evaluatePosition = useCallback((position: GeolocationPosition) => {
     const coords = position.coords;
@@ -119,40 +120,45 @@ export function useGeofence(enabled: boolean = true): GeofenceState {
   }, []);
 
   const refreshLocation = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabled || isRefreshingRef.current) return;
+    isRefreshingRef.current = true;
     setIsChecking(true);
 
     try {
-      const [success, cfg] = await AuthAPI.getGeofenceConfig();
-      if (success && cfg && typeof cfg !== 'string') {
-        geofenceConfigRef.current = cfg;
-        setIsGeofenceActive(Boolean(cfg.is_enabled));
-        setAllowedRadius(cfg.radius_meters);
-        setLocationName(cfg.name || 'Company Premises');
+      try {
+        const [success, cfg] = await AuthAPI.getGeofenceConfig();
+        if (success && cfg && typeof cfg !== 'string') {
+          geofenceConfigRef.current = cfg;
+          setIsGeofenceActive(Boolean(cfg.is_enabled));
+          setAllowedRadius(cfg.radius_meters);
+          setLocationName(cfg.name || 'Company Premises');
 
-        if (!cfg.is_enabled) {
-          setIsInside(true);
-          setError(null);
-          setIsChecking(false);
-          return;
+          if (!cfg.is_enabled) {
+            setIsInside(true);
+            setError(null);
+            setIsChecking(false);
+            return;
+          }
         }
+      } catch {
+        // Fall back to current ref if fetch fails
       }
-    } catch {
-      // Fall back to current ref if fetch fails
-    }
 
-    if (!('geolocation' in navigator)) {
-      setError('Geolocation is not supported by your current browser.');
-      setIsInside(false);
-      setIsChecking(false);
-      return;
-    }
+      if (!('geolocation' in navigator)) {
+        setError('Geolocation is not supported by your current browser.');
+        setIsInside(false);
+        setIsChecking(false);
+        return;
+      }
 
-    navigator.geolocation.getCurrentPosition(evaluatePosition, evaluateError, {
-      enableHighAccuracy: true,
-      timeout: 10000,
-      maximumAge: 5000,
-    });
+      navigator.geolocation.getCurrentPosition(evaluatePosition, evaluateError, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 5000,
+      });
+    } finally {
+      isRefreshingRef.current = false;
+    }
   }, [enabled, evaluatePosition, evaluateError]);
 
   useEffect(() => {

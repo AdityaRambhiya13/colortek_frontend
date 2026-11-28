@@ -106,7 +106,19 @@ export const BulkMasterUploadModal: React.FC<BulkMasterUploadModalProps> = ({
     }
   }, [currentIndex, isOpen, queue.length, isFinished]);
 
-  // Keyboard event listener
+  // Keyboard event listener & ObjectURL unmount cleanup
+  const queueRef = useRef<QueueItem[]>(queue);
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
+  useEffect(() => {
+    return () => {
+      queueRef.current.forEach(item => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
+    };
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     window.addEventListener('keydown', handleKeyDown);

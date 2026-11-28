@@ -306,7 +306,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                                   value={row.material} 
                                   onChange={e => {
                                     const updated = [...rows];
-                                    updated[idx].material = e.target.value;
+                                    updated[idx] = { ...updated[idx], material: e.target.value };
                                     setRows(updated);
                                   }}
                                   onFocus={e => e.target.select()}
@@ -327,7 +327,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                                   value={row.qty} 
                                   onChange={e => {
                                     const updated = [...rows];
-                                    updated[idx].qty = e.target.value;
+                                    updated[idx] = { ...updated[idx], qty: e.target.value };
                                     setRows(updated);
                                   }}
                                   onFocus={e => e.target.select()}
@@ -345,7 +345,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                                       value={isRowEmpty ? '' : (row.solid !== undefined ? row.solid : '')} 
                                       onChange={e => {
                                         const updated = [...rows];
-                                        updated[idx].solid = e.target.value;
+                                        updated[idx] = { ...updated[idx], solid: e.target.value };
                                         setRows(updated);
                                       }}
                                       onFocus={e => e.target.select()}
@@ -467,7 +467,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                                 checked={!!t.selected} 
                                 onChange={e => {
                                   const updated = [...testRows];
-                                  updated[idx].selected = e.target.checked;
+                                  updated[idx] = { ...updated[idx], selected: e.target.checked };
                                   setTestRows(updated);
                                 }} 
                               />
@@ -482,7 +482,7 @@ export const FormulationPanel: React.FC<FormulationPanelProps> = ({
                                 style={t.isDefault ? { backgroundColor: 'var(--bg-app)', cursor: 'not-allowed', opacity: 0.85 } : {}}
                                 onChange={e => {
                                   const updated = [...testRows];
-                                  updated[idx].method = e.target.value;
+                                  updated[idx] = { ...updated[idx], method: e.target.value };
                                   setTestRows(updated);
                                 }}
                                 onKeyDown={e => handleTestCellKeyDown(e, side, idx, 'method')}

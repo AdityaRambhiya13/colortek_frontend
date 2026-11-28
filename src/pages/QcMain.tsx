@@ -321,10 +321,19 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   const [qc1SaveMessage, setQc1SaveMessage] = useState('');
   const [qc1LastSavedTime, setQc1LastSavedTime] = useState('');
 
+  const qc1ParamsRef = useRef(qc1Params);
+  const qc1ObsRef = useRef(qc1Obs);
+  const qc1FooterRef = useRef(qc1Footer);
+
+  useEffect(() => { qc1ParamsRef.current = qc1Params; }, [qc1Params]);
+  useEffect(() => { qc1ObsRef.current = qc1Obs; }, [qc1Obs]);
+  useEffect(() => { qc1FooterRef.current = qc1Footer; }, [qc1Footer]);
+
   const updateQc1Param = (idx: number, field: string, val: string) => {
     setQc1Params(prev => {
       const updated = [...prev];
       updated[idx] = { ...updated[idx], [field]: val };
+      qc1ParamsRef.current = updated;
       return updated;
     });
     debouncedQc1Save();
@@ -335,6 +344,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
       const updatedList = [...prev[dayKey]];
       updatedList[idx] = { ...updatedList[idx], [field]: val };
       const updatedObs = { ...prev, [dayKey]: updatedList };
+      qc1ObsRef.current = updatedObs;
       return updatedObs;
     });
     debouncedQc1Save();
@@ -344,6 +354,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setQc1Footer(prev => {
       const updated = [...prev];
       updated[idx] = { ...updated[idx], [field]: val };
+      qc1FooterRef.current = updated;
       return updated;
     });
     debouncedQc1Save();
@@ -356,7 +367,11 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
     setQc1SaveStatus('saving');
 
     debounceTimers.current[key] = window.setTimeout(async () => {
-      const batchNoRow = qc1Params.find(r => r.batch_no && r.batch_no.trim() !== '');
+      const latestParams = qc1ParamsRef.current;
+      const latestObs = qc1ObsRef.current;
+      const latestFooter = qc1FooterRef.current;
+
+      const batchNoRow = latestParams.find(r => r.batch_no && r.batch_no.trim() !== '');
       if (!batchNoRow) {
         setQc1SaveStatus('warning');
         setQc1SaveMessage('Enter Batch No');
@@ -366,16 +381,16 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
       setQc1SaveStatus('saving');
 
       // Find first date or default to current date
-      const dateTimeRow = qc1Params.find(r => r.date_time && r.date_time.trim() !== '');
+      const dateTimeRow = latestParams.find(r => r.date_time && r.date_time.trim() !== '');
       const testDate = parseAndFormatDate(dateTimeRow ? dateTimeRow.date_time : '');
 
       // Cast s_no to int
-      const mainQcParams = qc1Params.map(r => ({
+      const mainQcParams = latestParams.map(r => ({
         ...r,
         s_no: parseInt(r.s_no, 10) || 1
       }));
 
-      const qualityVerification = qc1Footer.map(r => ({
+      const qualityVerification = latestFooter.map(r => ({
         ...r,
         s_no: parseInt(r.s_no, 10) || 1
       }));
@@ -391,7 +406,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
         batch_no: batchNoRow.batch_no.trim(),
         test_date: testDate,
         main_qc_params: mainQcParams,
-        observations: qc1Obs,
+        observations: latestObs,
         quality_verification: qualityVerification,
         signatures: signatures
       };
@@ -925,35 +940,42 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
   const [liveBatches, setLiveBatches] = useState<QcLiveBatch[]>([]);
   const [liveSearchQuery, setLiveSearchQuery] = useState('');
 
-  const loadLiveQCList = async () => {
+  const loadLiveQCList = React.useCallback(async () => {
     setLoading(true);
-    const [success, data] = await LiveProductionAPI.getProdCompletedBatches(productName);
-    setLoading(false);
-
-    if (success && data && typeof data !== 'string') {
-      const batches = (data as QcPaginatedPayload<QcLiveBatch>).batches || [];
-      // Filter client-side by liveSearchQuery if provided
-      const filtered = liveSearchQuery.trim()
-        ? batches.filter((b: QcLiveBatch) => 
-            (b.batch_no || '').toLowerCase().includes(liveSearchQuery.toLowerCase()) ||
-            (b.customer_name || '').toLowerCase().includes(liveSearchQuery.toLowerCase()) ||
-            (b.product_name || '').toLowerCase().includes(liveSearchQuery.toLowerCase())
-          )
-        : batches;
-      setLiveBatches(filtered);
-    } else {
-      setLiveBatches([]);
+    try {
+      const [success, data] = await LiveProductionAPI.getProdCompletedBatches(productName);
+      if (success && data && typeof data !== 'string') {
+        const batches = (data as QcPaginatedPayload<QcLiveBatch>).batches || [];
+        setLiveBatches(batches);
+      } else {
+        setLiveBatches([]);
+      }
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [productName]);
 
   useEffect(() => {
-    if (activeSubView === 'live_qc_approval') {
-      const timer = setTimeout(() => {
-        loadLiveQCList();
-      }, 250);
-      return () => clearTimeout(timer);
-    }
-  }, [activeSubView, liveSearchQuery]);
+    if (activeSubView !== 'live_qc_approval') return;
+    let active = true;
+    const timer = setTimeout(() => {
+      if (active) void loadLiveQCList();
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [activeSubView, loadLiveQCList]);
+
+  const filteredLiveBatches = React.useMemo(() => {
+    const needle = liveSearchQuery.trim().toLowerCase();
+    if (!needle) return liveBatches;
+    return liveBatches.filter((b: QcLiveBatch) =>
+      (b.batch_no || '').toLowerCase().includes(needle) ||
+      (b.customer_name || '').toLowerCase().includes(needle) ||
+      (b.product_name || '').toLowerCase().includes(needle)
+    );
+  }, [liveBatches, liveSearchQuery]);
 
   const handleSignOffBatch = async (batchNo: string, status: 'ok' | 'not_ok') => {
     setLoading(true);
@@ -2072,14 +2094,14 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                 </tr>
               </thead>
               <tbody>
-                {liveBatches.length === 0 ? (
+                {filteredLiveBatches.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-light)' }}>
                       No pending active batches awaiting laboratory QC release.
                     </td>
                   </tr>
                 ) : (
-                  liveBatches.map((b) => (
+                  filteredLiveBatches.map((b) => (
                     <tr key={b.batch_no}>
                       <td>{b.customer_name}</td>
                       <td style={{ fontWeight: 600 }}>{b.product_name}</td>
@@ -2733,7 +2755,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                 </div>
               </div>
 
-              <div className="table-scroll-container" style={{ maxHeight: '420px', border: '1px solid #000000 !important' }}>
+              <div className="table-scroll-container" style={{ maxHeight: '420px', border: '1px solid #000000' }}>
                 <table className="table-locked-header" style={{ minWidth: '1890px' }}>
                   <thead>
                     <tr>
@@ -2954,7 +2976,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                 </div>
               </div>
 
-              <div className="table-scroll-container" style={{ maxHeight: '420px', border: '1px solid #000000 !important' }}>
+              <div className="table-scroll-container" style={{ maxHeight: '420px', border: '1px solid #000000' }}>
                 <table className="table-locked-header" style={{ minWidth: '1470px' }}>
                   <thead>
                     <tr>
@@ -3188,7 +3210,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                 </div>
               </div>
 
-              <div className="table-scroll-container" style={{ maxHeight: '420px', border: '1px solid #000000 !important' }}>
+              <div className="table-scroll-container" style={{ maxHeight: '420px', border: '1px solid #000000' }}>
                 <table className="table-locked-header" style={{ minWidth: '2050px' }}>
                   <thead>
                     <tr>
@@ -3404,7 +3426,7 @@ export const QcMain: React.FC<QcMainProps> = ({ activeSubView, onShowToast }) =>
                 </div>
               </div>
 
-              <div className="table-scroll-container" style={{ maxHeight: '420px', border: '1px solid #000000 !important' }}>
+              <div className="table-scroll-container" style={{ maxHeight: '420px', border: '1px solid #000000' }}>
                 <table className="table-locked-header" style={{ minWidth: '1470px' }}>
                   <thead>
                     <tr>

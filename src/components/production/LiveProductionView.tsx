@@ -377,6 +377,13 @@ export const LiveProductionView: React.FC<LiveProductionViewProps> = ({
         </div>
       </div>
 
+      <datalist id="lp-products-list">
+        {masterProductList.map((item, pIdx) => {
+          const displayVal = item.sub_product ? `${item.product} - ${item.sub_product}` : item.product;
+          return <option key={pIdx} value={displayVal.toUpperCase()} />;
+        })}
+      </datalist>
+
       <div className="table-scroll-container" style={{ maxHeight: '600px', overflowX: 'auto', overflowY: 'auto', backgroundColor: '#f1f5f9', padding: '0px' }}>
         <table style={{ minWidth: '1530px', borderCollapse: 'collapse', tableLayout: 'fixed', width: '100%' }}>
           <thead>
@@ -446,13 +453,7 @@ export const LiveProductionView: React.FC<LiveProductionViewProps> = ({
                     <input {...getInputProps('customer_name', 'left', 0)} placeholder="Customer" />
                   </td>
                   <td style={getCellStyle('product_name')}>
-                    <input {...getInputProps('product_name', 'left', 1)} list={`lp-products-list-${idx}`} placeholder="Product Name" />
-                    <datalist id={`lp-products-list-${idx}`}>
-                      {masterProductList.map((item, pIdx) => {
-                        const displayVal = item.sub_product ? `${item.product} - ${item.sub_product}` : item.product;
-                        return <option key={pIdx} value={displayVal.toUpperCase()} />;
-                      })}
-                    </datalist>
+                    <input {...getInputProps('product_name', 'left', 1)} list="lp-products-list" placeholder="Product Name" />
                   </td>
                   <td style={getCellStyle('batch_no')}>
                     <input {...getInputProps('batch_no', 'center', 2)} placeholder="Batch" />
@@ -492,7 +493,16 @@ export const LiveProductionView: React.FC<LiveProductionViewProps> = ({
                   </td>
 
                   <td
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Edit packaging entries"
                     onClick={() => handleOpenLpPkg(idx)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleOpenLpPkg(idx);
+                      }
+                    }}
                     style={{
                       border: '1px solid #3b82f6',
                       backgroundColor: '#e0f2fe',
@@ -523,6 +533,8 @@ export const LiveProductionView: React.FC<LiveProductionViewProps> = ({
                     return (
                       <td key={sIdx} style={{ border: '1px solid #cbd5e1', padding: '4px', textAlign: 'center' }}>
                         <button
+                          type="button"
+                          aria-label={`${stage} status: ${badgeText}`}
                           onClick={() => handleLpStatusClick(idx, stage)}
                           style={{
                             width: '100%',

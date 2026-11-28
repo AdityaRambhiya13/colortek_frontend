@@ -151,44 +151,48 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
 
   const loadData = async () => {
     setLoading(true);
-    // Fetch products list
-    const [prodSuccess, prodData] = await DatabaseAPI.getProducts();
-    if (prodSuccess && typeof prodData !== 'string') {
-      const products = prodData.products || [];
-      setProductsList(products);
-      
-      // Initialize checkboxes
-      const createProdMap: Record<string, boolean> = {};
-      products.forEach((p: string) => {
-        createProdMap[p] = false;
-      });
-      setCreateProducts(createProdMap);
-
-      setUpdateProducts(prev => {
-        const next: Record<string, boolean> = {};
+    try {
+      // Fetch products list
+      const [prodSuccess, prodData] = await DatabaseAPI.getProducts();
+      if (prodSuccess && typeof prodData !== 'string') {
+        const products = prodData.products || [];
+        setProductsList(products);
+        
+        // Initialize checkboxes
+        const createProdMap: Record<string, boolean> = {};
         products.forEach((p: string) => {
-          next[p] = prev[p] || false;
+          createProdMap[p] = false;
         });
-        return next;
-      });
-    }
+        setCreateProducts(createProdMap);
 
-    // Fetch users list
-    const [userSuccess, userData] = await AdminAPI.getUsers();
-    if (userSuccess && Array.isArray(userData)) {
-      setUsersList(userData);
-      consolidateUsersList(userData);
-    } else {
-      onShowToast('Failed to retrieve user database list.', 'error');
+        setUpdateProducts(prev => {
+          const next: Record<string, boolean> = {};
+          products.forEach((p: string) => {
+            next[p] = prev[p] || false;
+          });
+          return next;
+        });
+      }
+
+      // Fetch users list
+      const [userSuccess, userData] = await AdminAPI.getUsers();
+      if (userSuccess && Array.isArray(userData)) {
+        setUsersList(userData);
+        consolidateUsersList(userData);
+      } else {
+        onShowToast('Failed to retrieve user database list.', 'error');
+      }
+      
+      // Fetch all management streams
+      await Promise.all([
+        fetchAuditLogs(),
+        fetchLockouts(),
+        fetchBatchModifyStatuses(),
+        fetchModifiedBatches(),
+      ]);
+    } finally {
+      setLoading(false);
     }
-    
-    // Fetch all management streams
-    fetchAuditLogs();
-    fetchLockouts();
-    fetchBatchModifyStatuses();
-    fetchModifiedBatches();
-    
-    setLoading(false);
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

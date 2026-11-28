@@ -20,6 +20,7 @@ import { LogOut, Info as InfoIcon, RefreshCw, CheckCircle2, AlertTriangle, Alert
 import { toast as globalToast } from './utils/toast';
 import { useGeofence } from './hooks/useGeofence';
 import { GeofenceLockoutOverlay } from './components/GeofenceLockoutOverlay';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 
 export const App: React.FC = () => {
@@ -27,7 +28,13 @@ export const App: React.FC = () => {
   const [sessionLoading, setSessionLoading] = useState(true);
   const [availableProducts, setAvailableProducts] = useState<string[]>(() => {
     const raw = sessionStorage.getItem('available_products');
-    return raw ? JSON.parse(raw) : [];
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   });
   const [refreshingProducts, setRefreshingProducts] = useState(false);
   const [currentView, setCurrentView] = useState(() => {
@@ -35,6 +42,7 @@ export const App: React.FC = () => {
     return params.get('view') || 'welcome';
   });
   const [sidebarMini, setSidebarMini] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [theme] = useState<'light' | 'dark'>('light');
 
   const [activeRoles, setActiveRoles] = useState<string[]>(() => {
@@ -51,13 +59,24 @@ export const App: React.FC = () => {
 
   // Toast Notification System State
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'warning' | 'info' } | null>(null);
+  const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const logoutTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Toast trigger helper (defined early to satisfy React effect dependencies)
+  // Toast trigger helper
   const showToast = React.useCallback((message: string, type: 'success' | 'error' | 'warning' | 'info' = 'success') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, type });
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setToast(null);
+      toastTimerRef.current = null;
     }, 4000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
+    };
   }, []);
   const refreshAvailableProducts = React.useCallback(async (showNotification = false) => {
     setRefreshingProducts(true);
@@ -105,37 +124,6 @@ export const App: React.FC = () => {
     // Initial ping
     AuthAPI.pingServer();
     return () => clearInterval(interval);
-  }, []);
-
-  // Idle timeout logic (30 minutes of no mouse/keyboard activity = logout)
-  useEffect(() => {
-    let lastActivity = Date.now();
-    const IDLE_TIMEOUT = 30 * 60 * 1000; // 30 minutes
-
-    const updateActivity = () => {
-      lastActivity = Date.now();
-    };
-
-    window.addEventListener('mousemove', updateActivity);
-    window.addEventListener('keydown', updateActivity);
-    window.addEventListener('click', updateActivity);
-    window.addEventListener('scroll', updateActivity);
-
-    const interval = setInterval(() => {
-      if (Date.now() - lastActivity > IDLE_TIMEOUT) {
-        AuthAPI.logout();
-        sessionStorage.clear();
-        window.location.href = '/login';
-      }
-    }, 60 * 1000); // Check every minute
-
-    return () => {
-      window.removeEventListener('mousemove', updateActivity);
-      window.removeEventListener('keydown', updateActivity);
-      window.removeEventListener('click', updateActivity);
-      window.removeEventListener('scroll', updateActivity);
-      clearInterval(interval);
-    };
   }, []);
 
   // Initialize theme and verify active cached session
@@ -225,7 +213,8 @@ export const App: React.FC = () => {
               const [valid] = await AuthAPI.verifySession();
               if (!valid) {
                 showToast('Session expired. Please log in again.', 'warning');
-                setTimeout(() => {
+                if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
+                logoutTimerRef.current = setTimeout(() => {
                   AuthAPI.logout();
                   setIsAuthenticated(false);
                   setCurrentView('welcome');
@@ -860,8 +849,13 @@ export const App: React.FC = () => {
       {/* Dynamic Sidebar Navigation */}
       <Sidebar
         currentView={currentView}
-        onChangeView={handleViewChange}
+        onChangeView={(v) => {
+          handleViewChange(v);
+          setMobileSidebarOpen(false);
+        }}
         miniMode={sidebarMini}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
         onToggleMiniMode={() => setSidebarMini(!sidebarMini)}
         onLogout={handleLogout}
       />
@@ -875,14 +869,17 @@ export const App: React.FC = () => {
             onThemeToggle={handleThemeToggle}
             theme={theme}
             onLogout={handleLogout}
+            onToggleMobileSidebar={() => setMobileSidebarOpen(prev => !prev)}
           />
         )}
 
         {/* Global Page Content Container */}
         <div className="content-wrapper">
-          <React.Suspense fallback={<PageLoadingSpinner />}>
-            {renderActivePage()}
-          </React.Suspense>
+          <ErrorBoundary>
+            <React.Suspense fallback={<PageLoadingSpinner />}>
+              {renderActivePage()}
+            </React.Suspense>
+          </ErrorBoundary>
         </div>
       </main>
 

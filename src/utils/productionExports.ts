@@ -1,6 +1,4 @@
 import type React from 'react';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 
 // ============================================================================
 // HELPERS FOR PDF EXPORT & REMARKS PARSING
@@ -27,7 +25,11 @@ export const parseProductString = (fullText: string): { main: string; sub: strin
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const exportIrToPdf = (productName: string, entries: any[]) => {
+export const exportIrToPdf = async (productName: string, entries: any[]) => {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF('l', 'mm', 'a4');
   const todayStr = new Date().toLocaleDateString('en-GB');
 
@@ -99,7 +101,11 @@ export const exportIrToPdf = (productName: string, entries: any[]) => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const exportDrToPdf = (customerName: string, dispatchDate: string, rows: any[]) => {
+export const exportDrToPdf = async (customerName: string, dispatchDate: string, rows: any[]) => {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF('l', 'mm', 'a4');
   const todayStr = new Date().toLocaleDateString('en-GB');
 
@@ -157,7 +163,11 @@ export const exportDrToPdf = (customerName: string, dispatchDate: string, rows: 
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const exportMrqToPdf = (productName: string, entries: any[]) => {
+export const exportMrqToPdf = async (productName: string, entries: any[]) => {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF('l', 'mm', 'a4');
   const todayStr = new Date().toLocaleDateString('en-GB');
 
@@ -217,7 +227,11 @@ export const exportMrqToPdf = (productName: string, entries: any[]) => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const exportRjmToPdf = (productName: string, entries: any[]) => {
+export const exportRjmToPdf = async (productName: string, entries: any[]) => {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF('l', 'mm', 'a4');
   const todayStr = new Date().toLocaleDateString('en-GB');
 

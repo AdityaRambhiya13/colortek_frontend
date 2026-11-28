@@ -91,7 +91,7 @@ export const ResolvedComplaintModal: React.FC<ResolvedComplaintModalProps> = ({
             <CheckCircle2 size={22} />
             <h3 style={{ fontSize: '1.2rem', fontWeight: 800, margin: 0 }}>✓ Resolved: {selectedResolvedBatch}</h3>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+          <button onClick={onClose} aria-label="Close resolved complaint dialog" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
             <X size={20} />
           </button>
         </div>
@@ -165,7 +165,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
   return (
     <div className="modal-overlay" style={{ zIndex: 1100, backgroundColor: 'rgba(0,0,0,0.88)' }} onClick={onClose}>
       <div style={{ position: 'relative', maxWidth: '85%', maxHeight: '85%' }} onClick={e => e.stopPropagation()}>
-        <button onClick={onClose} style={{ position: 'absolute', top: '-44px', right: '-8px', background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
+        <button onClick={onClose} aria-label="Close image preview" style={{ position: 'absolute', top: '-44px', right: '-8px', background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
           <X size={32} />
         </button>
         <img src={lightboxImage} alt="lightbox" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: '10px' }} />
@@ -424,7 +424,7 @@ export const ComplaintLogsModal: React.FC<ComplaintLogsModalProps> = ({
               {selectedLogDetail ? `Details: ${selectedLogDetail.batch_no}` : 'Registered Complaint Logs'}
             </h3>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+          <button onClick={onClose} aria-label="Close complaint logs dialog" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
             <X size={20} />
           </button>
         </div>

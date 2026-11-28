@@ -20,7 +20,7 @@ describe('useVirtual Hook', () => {
     expect(result.current.totalHeight).toBe(4000);
   });
 
-  it('should handle scrolling changes', () => {
+  it('should handle scrolling changes', async () => {
     const { result } = renderHook(() =>
       useVirtual({
         totalItems: 100,
@@ -29,11 +29,12 @@ describe('useVirtual Hook', () => {
       })
     );
 
-    // Simulate scroll event
-    act(() => {
+    // Simulate scroll event and wait for rAF throttle flush
+    await act(async () => {
       result.current.onScroll({
         currentTarget: { scrollTop: 120 },
       } as unknown as React.UIEvent<HTMLDivElement>);
+      await new Promise((resolve) => setTimeout(resolve, 30));
     });
 
     // 120 scrollTop / 40 = 3 scrolled past. 3 - 2 overscan = 1 startIndex

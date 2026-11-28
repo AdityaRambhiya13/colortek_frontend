@@ -24,6 +24,9 @@ export const GeofenceLockoutOverlay: React.FC<GeofenceLockoutOverlayProps> = ({
 
   return (
     <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="geofence-lockout-title"
       style={{
         position: 'fixed',
         inset: 0,
@@ -81,7 +84,7 @@ export const GeofenceLockoutOverlay: React.FC<GeofenceLockoutOverlayProps> = ({
         </div>
 
         <div>
-          <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: '#ffffff', marginBottom: '8px', letterSpacing: '-0.01em' }}>
+          <h2 id="geofence-lockout-title" style={{ fontSize: '1.45rem', fontWeight: 800, color: '#ffffff', marginBottom: '8px', letterSpacing: '-0.01em' }}>
             You Must Be in the Building to Access CMS
           </h2>
           <p style={{ color: '#cbd5e1', fontSize: '0.9rem', lineHeight: '1.5' }}>

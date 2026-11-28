@@ -187,7 +187,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   if (showProductSelect) {
     return (
       <div style={{
-        minHeight: '200vh',
+        minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

@@ -169,18 +169,37 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
     };
   }, [isOpen, productName]);
 
-  // Real-time pre-save duplicate check (debounced)
+  // Real-time pre-save duplicate check (debounced + race-safe)
+  const checkSeqRef = useRef(0);
+  const imagePreviewUrlRef = useRef<string | null>(null);
   useEffect(() => {
+    imagePreviewUrlRef.current = imagePreviewUrl;
+  }, [imagePreviewUrl]);
+  useEffect(() => {
+    return () => {
+      if (imagePreviewUrlRef.current) URL.revokeObjectURL(imagePreviewUrlRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const seq = ++checkSeqRef.current;
     const cleanBatch = batchNo.trim();
     const targetProd = (formProductName || productName || '').trim();
     if (!cleanBatch || !targetProd) {
-      const clearTimer = setTimeout(() => setDuplicateError(null), 0);
-      return () => clearTimeout(clearTimer);
+      const clearTimer = setTimeout(() => {
+        if (!cancelled && seq === checkSeqRef.current) setDuplicateError(null);
+      }, 0);
+      return () => {
+        cancelled = true;
+        clearTimeout(clearTimer);
+      };
     }
 
     const timer = setTimeout(async () => {
       setCheckingDuplicate(true);
       const [success, res] = await MasterFormulationAPI.checkBatchExists(targetProd, cleanBatch);
+      if (cancelled || seq !== checkSeqRef.current) return;
       setCheckingDuplicate(false);
       if (success && res?.exists) {
         setDuplicateError(`⚠️ Batch '${cleanBatch}' already exists for product '${targetProd.toUpperCase()}'!`);
@@ -189,7 +208,10 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
       }
     }, 450);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [batchNo, formProductName, productName]);
 
   if (!isOpen) return null;
@@ -199,6 +221,7 @@ export const CreateMasterModal: React.FC<CreateMasterModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
     setImageFile(file);
     const localUrl = URL.createObjectURL(file);
     setImagePreviewUrl(localUrl);

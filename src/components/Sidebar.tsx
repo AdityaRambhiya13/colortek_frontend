@@ -322,6 +322,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {renderLink('database_management', 'Database Manager', <Database size={14} />, true)}
             {renderLink('products_master', 'Products Master', <Layers size={14} />, true)}
             {renderLink('batch_audit_system_health', 'Batch Audit & Health', <ShieldCheck size={14} />, true)}
+            {/* Task Manager — temporarily hidden until frontend page is built
             <a
               href="/tasks/"
               target="_blank"
@@ -352,6 +353,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               )}
             </a>
+            */}
           </>
         )}
       </div>

@@ -84,10 +84,12 @@
               <button class="tab-btn active" data-admin-tab="tasks" type="button">All Tasks</button>
               <button class="tab-btn" data-admin-tab="employees" type="button">Employee Performance</button>
               <button class="tab-btn" data-admin-tab="activity" type="button">Recent Activity</button>
+              <button class="tab-btn" data-admin-tab="team" type="button">Task Team / Users</button>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="btn-open-create-task" class="btn btn-primary" type="button">+ Assign Task</button>
               <button id="btn-open-bulk-task" class="btn btn-indigo" type="button">Bulk Assign</button>
+              <button id="btn-open-create-user" class="btn btn-secondary" type="button">+ Add Task User</button>
               <button id="btn-open-reminder-cfg" class="btn btn-secondary" type="button">Reminder Settings</button>
               <button id="btn-admin-refresh" class="btn btn-secondary" type="button">Refresh</button>
             </div>
@@ -158,6 +160,28 @@
 
           <div id="admin-tab-activity" class="hidden">
             <div id="admin-activity-list"></div>
+          </div>
+
+          <div id="admin-tab-team" class="hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;font-size:13px;color:#065f46;">
+              <span><strong>Dedicated Task Manager Accounts:</strong> Users added here can log in only to Task Manager (they cannot access the Colortek Lab / ERP software).</span>
+              <button id="btn-team-tab-add-user" class="btn btn-primary btn-sm" type="button">+ Add Task Employee</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Username</th>
+                    <th>Full Name</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-team-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>

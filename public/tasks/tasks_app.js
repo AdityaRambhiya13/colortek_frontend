@@ -9,6 +9,7 @@
     adminTab: 'tasks',
     empBucket: 'all',
     employees: [],
+    taskUsers: [],
     adminOverview: null,
     empData: null,
     notifications: [],
@@ -173,7 +174,7 @@
     if (state.viewMode === 'admin' && state.user.is_admin) {
       $('admin-view').classList.remove('hidden');
       $('employee-view').classList.add('hidden');
-      await loadAdminOverview();
+      await Promise.all([loadAdminOverview(), loadTaskUsers()]);
     } else {
       $('admin-view').classList.add('hidden');
       $('employee-view').classList.remove('hidden');
@@ -184,6 +185,10 @@
   // ============================================================================
   // Data Loading
   // ============================================================================
+  function formatEmpLabel(e) {
+    return e.full_name ? `${e.full_name} (${e.username})` : e.username;
+  }
+
   async function loadEmployees() {
     try {
       const data = await API.apiJson('/tasks/employees');
@@ -191,11 +196,45 @@
       const sel = $('admin-filter-employee');
       const current = sel.value;
       sel.innerHTML = '<option value="">All Employees</option>' +
-        state.employees.map((e) => `<option value="${esc(e.username)}">${esc(e.username)}</option>`).join('');
+        state.employees.map((e) => `<option value="${esc(e.username)}">${esc(formatEmpLabel(e))}</option>`).join('');
       sel.value = current;
     } catch (e) {
       console.error('Failed loading employees:', e);
     }
+  }
+
+  async function loadTaskUsers() {
+    try {
+      const data = await API.apiJson('/task-auth/users');
+      state.taskUsers = data.users || [];
+      renderTaskUsersTable();
+    } catch (e) {
+      console.error('Failed loading task users:', e);
+    }
+  }
+
+  function renderTaskUsersTable() {
+    const tbody = $('admin-team-tbody');
+    if (!tbody) return;
+    const users = state.taskUsers || [];
+    tbody.innerHTML = users.length
+      ? users.map((u) => `
+          <tr>
+            <td><strong>${esc(u.username)}</strong></td>
+            <td>${esc(u.full_name || '—')}</td>
+            <td><span class="badge ${u.role === 'admin' ? 'prio-High' : 'prio-Low'}">${esc(u.role === 'admin' ? 'Admin' : 'Employee')}</span></td>
+            <td><span class="badge ${u.is_active ? 'stat-Completed' : 'stat-Cancelled'}">${u.is_active ? 'Active' : 'Disabled'}</span></td>
+            <td style="font-size:12px;">${esc(fmtDate(u.created_at))}</td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" data-action="edit-task-user" data-id="${u.id}" type="button">Edit / Reset Pw</button>
+                <button class="btn btn-secondary btn-sm" data-action="toggle-task-user" data-id="${u.id}" type="button">${u.is_active ? 'Disable' : 'Enable'}</button>
+                <button class="btn btn-danger btn-sm" data-action="delete-task-user" data-id="${u.id}" type="button">Delete</button>
+              </div>
+            </td>
+          </tr>
+        `).join('')
+      : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">No dedicated Task Manager users created yet. Click "+ Add Task Employee" to create accounts isolated from the Lab software.</td></tr>';
   }
 
   async function loadNotifications() {
@@ -413,12 +452,12 @@
   function renderAssigneeCheckboxes(selectedList = []) {
     const selectedSet = new Set(selectedList.map((s) => s.toLowerCase()));
     if (!state.employees.length) {
-      return '<div style="font-size:12px;color:#64748b;">No employees found in all_users.</div>';
+      return '<div style="font-size:12px;color:#64748b;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>No dedicated task employees yet.</span><button class="btn btn-primary btn-sm" id="btn-inline-add-user" type="button">+ Add Task Employee</button></div>';
     }
     return state.employees.map((e) => `
       <label>
         <input type="checkbox" name="assignees" value="${esc(e.username)}" ${selectedSet.has(e.username.toLowerCase()) ? 'checked' : ''} />
-        <span>${esc(e.username)}</span>
+        <span>${esc(formatEmpLabel(e))}</span>
       </label>
     `).join('');
   }
@@ -518,10 +557,96 @@
         showToast(err.message, 'error');
       }
     });
+
+    const inlineAddBtn = $('btn-inline-add-user');
+    if (inlineAddBtn) {
+      inlineAddBtn.addEventListener('click', () => openTaskUserModal(null));
+    }
+  }
+
+  function openTaskUserModal(existingUser = null) {
+    const isEdit = Boolean(existingUser);
+    openModal(`
+      <div class="modal-head">
+        <h3>${isEdit ? `Edit Task User: ${esc(existingUser.username)}` : 'Add Dedicated Task Employee'}</h3>
+        <button class="btn btn-secondary btn-sm" data-close-modal type="button">Close</button>
+      </div>
+      <p style="font-size:12px;color:#475569;margin-bottom:12px;">
+        Dedicated Task Manager account only — this user cannot log in to the main Colortek Lab software.
+      </p>
+      <form id="task-user-form">
+        <div class="grid-2">
+          <div class="field">
+            <label>Username *</label>
+            <input id="tu-username" required ${isEdit ? 'disabled' : ''} pattern="[A-Za-z0-9_.-]{3,64}" placeholder="e.g. rahul_ops" value="${esc(existingUser ? existingUser.username : '')}" />
+          </div>
+          <div class="field">
+            <label>Full Name</label>
+            <input id="tu-fullname" placeholder="e.g. Rahul Sharma" value="${esc(existingUser ? existingUser.full_name : '')}" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Role</label>
+            <select id="tu-role">
+              <option value="employee" ${!existingUser || existingUser.role === 'employee' ? 'selected' : ''}>Employee / Worker</option>
+              <option value="admin" ${existingUser && existingUser.role === 'admin' ? 'selected' : ''}>Admin / Boss</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>${isEdit ? 'New Password (leave blank to keep)' : 'Password * (min 6 chars)'}</label>
+            <input id="tu-password" type="password" ${isEdit ? '' : 'required'} minlength="6" maxlength="72" placeholder="${isEdit ? 'Optional new password' : 'Enter password'}" />
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button class="btn btn-secondary" data-close-modal type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">${isEdit ? 'Save User' : 'Create User'}</button>
+        </div>
+      </form>
+    `);
+
+    $('task-user-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pw = $('tu-password').value;
+      try {
+        if (isEdit) {
+          const body = {
+            full_name: $('tu-fullname').value.trim(),
+            role: $('tu-role').value,
+          };
+          if (pw) body.password = pw;
+          await API.apiJson(`/task-auth/users/${existingUser.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(body),
+          });
+          showToast('Task Manager user updated.', 'success');
+        } else {
+          await API.apiJson('/task-auth/users', {
+            method: 'POST',
+            body: JSON.stringify({
+              username: $('tu-username').value.trim(),
+              full_name: $('tu-fullname').value.trim(),
+              role: $('tu-role').value,
+              password: pw,
+            }),
+          });
+          showToast('Dedicated task user created!', 'success');
+        }
+        closeModal();
+        await Promise.all([loadEmployees(), loadTaskUsers()]);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   }
 
   function openBulkTaskModal() {
-    const empOptions = state.employees.map((e) => `<option value="${esc(e.username)}">${esc(e.username)}</option>`).join('');
+    if (!state.employees.length) {
+      showToast('Create at least one dedicated task employee first in Task Team / Users.', 'info');
+      openTaskUserModal(null);
+      return;
+    }
+    const empOptions = state.employees.map((e) => `<option value="${esc(e.username)}">${esc(formatEmpLabel(e))}</option>`).join('');
     openModal(`
       <div class="modal-head">
         <h3>Bulk Assign Multiple Tasks</h3>
@@ -999,18 +1124,21 @@
       btn.addEventListener('click', () => {
         state.adminTab = btn.getAttribute('data-admin-tab');
         document.querySelectorAll('[data-admin-tab]').forEach((b) => b.classList.toggle('active', b === btn));
-        ['tasks', 'employees', 'activity'].forEach((t) => {
+        ['tasks', 'employees', 'activity', 'team'].forEach((t) => {
           $(`admin-tab-${t}`).classList.toggle('hidden', t !== state.adminTab);
         });
+        if (state.adminTab === 'team') void loadTaskUsers();
       });
     });
 
     ['admin-filter-employee', 'admin-filter-priority', 'admin-filter-status', 'admin-filter-from', 'admin-filter-to']
       .forEach((id) => $(id).addEventListener('change', () => void loadAdminOverview()));
     $('admin-filter-search').addEventListener('input', () => void loadAdminOverview());
-    $('btn-admin-refresh').addEventListener('click', () => void loadAdminOverview());
+    $('btn-admin-refresh').addEventListener('click', () => void Promise.all([loadAdminOverview(), loadEmployees(), loadTaskUsers()]));
     $('btn-open-create-task').addEventListener('click', () => openCreateTaskModal(null));
     $('btn-open-bulk-task').addEventListener('click', () => openBulkTaskModal());
+    $('btn-open-create-user').addEventListener('click', () => openTaskUserModal(null));
+    $('btn-team-tab-add-user').addEventListener('click', () => openTaskUserModal(null));
     $('btn-open-reminder-cfg').addEventListener('click', () => void openReminderConfigModal());
 
     $('admin-kpi-grid').addEventListener('click', (e) => {
@@ -1105,6 +1233,32 @@
           });
           showToast('Task started.', 'success');
           await refreshActiveView();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      } else if (action === 'edit-task-user') {
+        const u = (state.taskUsers || []).find((x) => x.id === id);
+        if (u) openTaskUserModal(u);
+      } else if (action === 'toggle-task-user') {
+        const u = (state.taskUsers || []).find((x) => x.id === id);
+        if (!u) return;
+        try {
+          await API.apiJson(`/task-auth/users/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ is_active: !u.is_active }),
+          });
+          showToast(`User ${u.username} ${u.is_active ? 'disabled' : 'enabled'}.`, 'info');
+          await Promise.all([loadEmployees(), loadTaskUsers()]);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      } else if (action === 'delete-task-user') {
+        const u = (state.taskUsers || []).find((x) => x.id === id);
+        if (!u || !global.confirm(`Delete Task Manager user '${u.username}'?`)) return;
+        try {
+          await API.apiJson(`/task-auth/users/${id}`, { method: 'DELETE' });
+          showToast(`Deleted user ${u.username}.`, 'info');
+          await Promise.all([loadEmployees(), loadTaskUsers()]);
         } catch (err) {
           showToast(err.message, 'error');
         }

@@ -241,72 +241,86 @@ const Modal: React.FC<{
   children: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
-}> = ({ title, subtitle, onClose, children, footer, wide }) => (
-  <div
-    style={{
-      position: 'fixed',
-      inset: 0,
-      zIndex: 1200,
-      background: 'rgba(15,23,42,0.45)',
-      backdropFilter: 'blur(2px)',
-      display: 'flex',
-      alignItems: 'flex-start',
-      justifyContent: 'center',
-      padding: '40px 16px',
-      overflowY: 'auto',
-    }}
-    onMouseDown={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}
-  >
+}> = ({ title, subtitle, onClose, children, footer, wide }) => {
+  // Escape closes the dialog, matching the tap-outside behaviour.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       style={{
-        ...cardStyle,
-        width: '100%',
-        maxWidth: wide ? 900 : 620,
-        padding: 0,
-        overflow: 'hidden',
-        boxShadow: 'var(--shadow-lg, 0 12px 32px rgba(15,23,42,0.25))',
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1200,
+        background: 'rgba(15,23,42,0.45)',
+        backdropFilter: 'blur(2px)',
+        display: 'flex',
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+        padding: '40px 16px',
+        overflowY: 'auto',
+      }}
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
         style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: 12,
-          padding: '16px 20px',
-          borderBottom: '1px solid var(--border-color, #e2e8f0)',
-          background: '#f8fafc',
+          ...cardStyle,
+          width: '100%',
+          maxWidth: wide ? 900 : 620,
+          padding: 0,
+          overflow: 'hidden',
+          boxShadow: 'var(--shadow-lg, 0 12px 32px rgba(15,23,42,0.25))',
         }}
       >
-        <div>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--text-primary, #1e293b)' }}>{title}</h3>
-          {subtitle && <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-secondary, #475569)' }}>{subtitle}</p>}
-        </div>
-        <button type="button" onClick={onClose} style={btn('secondary', { padding: '6px 8px' })} aria-label="Close">
-          <X size={14} />
-        </button>
-      </div>
-      <div style={{ padding: 20 }}>{children}</div>
-      {footer && (
         <div
           style={{
             display: 'flex',
-            justifyContent: 'flex-end',
-            gap: 8,
-            padding: '12px 20px',
-            borderTop: '1px solid var(--border-color, #e2e8f0)',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '16px 20px',
+            borderBottom: '1px solid var(--border-color, #e2e8f0)',
             background: '#f8fafc',
-            flexWrap: 'wrap',
           }}
         >
-          {footer}
+          <div>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--text-primary, #1e293b)' }}>{title}</h3>
+            {subtitle && <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-secondary, #475569)' }}>{subtitle}</p>}
+          </div>
+          <button type="button" onClick={onClose} style={btn('secondary', { padding: '6px 8px' })} aria-label="Close">
+            <X size={14} />
+          </button>
         </div>
-      )}
+        <div style={{ padding: 20 }}>{children}</div>
+        {footer && (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: 8,
+              padding: '12px 20px',
+              borderTop: '1px solid var(--border-color, #e2e8f0)',
+              background: '#f8fafc',
+              flexWrap: 'wrap',
+            }}
+          >
+            {footer}
+          </div>
+        )}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 const Field: React.FC<{ label: string; children: React.ReactNode; hint?: string; style?: React.CSSProperties }> = ({
   label,
@@ -486,41 +500,50 @@ const CreateTaskModal: React.FC<{
             />
           </Field>
         </div>
-        <Field label="Assign To *" hint="Any active Task Manager user (employee or admin).">
+        <Field
+          label="Assign To *"
+          hint="Only active Task Manager users appear here. To add someone, use Team / Logins → Add User."
+        >
           {employees.length === 0 ? (
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
               No Task Manager users yet. Add a user in the Team tab first.
             </div>
           ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
-                gap: 6,
-                maxHeight: 180,
-                overflowY: 'auto',
-                padding: 8,
-                border: '1px solid var(--border-color, #e2e8f0)',
-                borderRadius: 8,
-                background: '#f8fafc',
-              }}
-            >
-              {employees.map((emp) => {
-                const checked = assignees.some((u) => u.toLowerCase() === emp.username.toLowerCase());
-                return (
-                  <label
-                    key={emp.username}
-                    style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}
-                  >
-                    <input type="checkbox" checked={checked} onChange={() => toggleAssignee(emp.username)} />
-                    <span style={{ fontWeight: checked ? 700 : 500 }}>{empLabel(emp)}</span>
-                    {emp.role === 'admin' && (
-                      <span style={{ ...priorityStyle('High'), padding: '1px 6px', fontSize: 10 }}>admin</span>
-                    )}
-                  </label>
-                );
-              })}
-            </div>
+            <>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+                  gap: 6,
+                  maxHeight: 180,
+                  overflowY: 'auto',
+                  padding: 8,
+                  border: '1px solid var(--border-color, #e2e8f0)',
+                  borderRadius: 8,
+                  background: '#f8fafc',
+                }}
+              >
+                {employees.map((emp) => {
+                  const checked = assignees.some((u) => u.toLowerCase() === emp.username.toLowerCase());
+                  return (
+                    <label
+                      key={emp.username}
+                      style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}
+                    >
+                      <input type="checkbox" checked={checked} onChange={() => toggleAssignee(emp.username)} />
+                      <span style={{ fontWeight: checked ? 700 : 500 }}>{empLabel(emp)}</span>
+                      {emp.role === 'admin' && (
+                        <span style={{ ...priorityStyle('High'), padding: '1px 6px', fontSize: 10 }}>admin</span>
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+              <p style={{ margin: '5px 0 0', fontSize: 11, color: 'var(--text-secondary, #64748b)' }}>
+                Don’t see the person you need? Close this, open <strong>Team / Logins</strong>, click{' '}
+                <strong>Add User</strong>, then refresh this dialog.
+              </p>
+            </>
           )}
         </Field>
         {!isEdit && (
@@ -836,7 +859,10 @@ const AssignAdminModal: React.FC<{
             />
           </Field>
         </div>
-        <Field label="Select Lab Admin(s) *">
+        <Field
+          label="Select Lab Admin(s) *"
+          hint="This list contains Lab Administrators only. Employees are assigned from the admin dashboard → New Task."
+        >
           {loading ? (
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Loading administrators…</div>
           ) : admins.length === 0 ? (
@@ -1633,6 +1659,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   const [notifications, setNotifications] = useState<TaskNotification[]>([]);
   const [unread, setUnread] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
 
   // Admin filters
@@ -1683,6 +1710,26 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
     window.addEventListener('task-auth-expired', handler);
     return () => window.removeEventListener('task-auth-expired', handler);
   }, [notify]);
+
+  // Close the notifications panel when tapping anywhere outside it.
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const panel = notifRef.current;
+      if (panel && !panel.contains(event.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotifOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [notifOpen]);
 
   // ---- data loaders ------------------------------------------------------
   const loadNotifications = useCallback(async () => {
@@ -2406,7 +2453,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             </button>
           )}
 
-          <div style={{ position: 'relative' }}>
+          <div ref={notifRef} style={{ position: 'relative' }}>
             <button
               type="button"
               style={btn('secondary', { padding: '7px 9px', position: 'relative' })}

@@ -15,6 +15,7 @@ const GeofenceManagement = React.lazy(() => import('./pages/GeofenceManagement')
 const DatabaseManagement = React.lazy(() => import('./pages/DatabaseManagement').then(m => ({ default: m.DatabaseManagement })));
 const ProductsMaster = React.lazy(() => import('./pages/ProductsMaster').then(m => ({ default: m.ProductsMaster })));
 const BatchAuditSystemHealth = React.lazy(() => import('./pages/BatchAuditSystemHealth').then(m => ({ default: m.BatchAuditSystemHealth })));
+const TaskManager = React.lazy(() => import('./pages/TaskManager').then(m => ({ default: m.TaskManager })));
 import { AuthAPI } from './services/api';
 import { LogOut, Info as InfoIcon, RefreshCw, CheckCircle2, AlertTriangle, AlertCircle, X as CloseIcon } from 'lucide-react';
 import { toast as globalToast } from './utils/toast';
@@ -399,6 +400,10 @@ export const App: React.FC = () => {
       case 'batch_audit_system_health':
         return <BatchAuditSystemHealth onShowToast={showToast} />;
 
+      // Task Manager
+      case 'task_manager':
+        return <TaskManager onShowToast={showToast} />;
+
       // Fallback Welcome Dashboard
       case 'welcome':
       default: {
@@ -601,6 +606,24 @@ export const App: React.FC = () => {
           animation: 'spin 1s linear infinite'
         }}></div>
         <span style={{ fontSize: '0.85rem', color: '#cbd5e1', letterSpacing: '0.05em' }}>VERIFYING CLOUD SESSION...</span>
+      </div>
+    );
+  }
+
+  // Task Manager can run as its own portal (its own login screen) without a Lab session.
+  if (currentView === 'task_manager' && !isAuthenticated) {
+    return (
+      <div style={{ height: '100vh', overflowY: 'auto', background: 'var(--bg-app, #f8fafc)' }}>
+        <ErrorBoundary>
+          <React.Suspense fallback={<PageLoadingSpinner />}>
+            <TaskManager onShowToast={showToast} standalone />
+          </React.Suspense>
+        </ErrorBoundary>
+        {toast && (
+          <div className={`toast-alert ${toast.type}`} role="alert" aria-live="assertive">
+            <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-primary)' }}>{toast.message}</span>
+          </div>
+        )}
       </div>
     );
   }

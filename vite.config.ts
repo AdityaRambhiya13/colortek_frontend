@@ -12,9 +12,17 @@ function libraryRuntimeConfigPlugin(mode: string) {
         res.setHeader('Content-Type', 'application/javascript');
         res.end(content);
       });
+      server.middlewares.use('/tasks/runtime_config.js', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript');
+        res.end(content);
+      });
     },
     configurePreviewServer(server: { middlewares: { use: (path: string, handler: (_req: unknown, res: { setHeader: (k: string, v: string) => void; end: (b: string) => void }) => void) => void } }) {
       server.middlewares.use('/library/runtime_config.js', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript');
+        res.end(content);
+      });
+      server.middlewares.use('/tasks/runtime_config.js', (_req, res) => {
         res.setHeader('Content-Type', 'application/javascript');
         res.end(content);
       });
@@ -23,6 +31,11 @@ function libraryRuntimeConfigPlugin(mode: string) {
       this.emitFile({
         type: 'asset',
         fileName: 'library/runtime_config.js',
+        source: content,
+      });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'tasks/runtime_config.js',
         source: content,
       });
     },

@@ -1,0 +1,67 @@
+/* Colortek Task Manager Service Worker (Background Web Push + Click-Through) */
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'Colortek Task Manager',
+    body: 'You have a new task update.',
+    url: '/tasks/',
+    tag: 'colortek-task',
+    data: {},
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = Object.assign({}, payload, parsed);
+    } catch (_) {
+      payload.body = event.data.text() || payload.body;
+    }
+  }
+
+  const options = {
+    body: payload.body,
+    icon: './icon-192.png',
+    badge: './icon-192.png',
+    tag: payload.tag || 'colortek-task',
+    renotify: true,
+    requireInteraction: true,
+    data: {
+      url: payload.url || '/tasks/',
+      taskId: payload.data && payload.data.task_id ? payload.data.task_id : null,
+    },
+  };
+
+  event.waitUntil(self.registration.showNotification(payload.title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const targetUrl = data.url || '/tasks/';
+  const taskId = data.taskId || null;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if (client.url && client.url.includes('/tasks/')) {
+          if ('focus' in client) {
+            client.focus();
+          }
+          client.postMessage({ type: 'OPEN_TASK', taskId, url: targetUrl });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
+});

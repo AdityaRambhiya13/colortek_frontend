@@ -784,6 +784,29 @@ export const App: React.FC = () => {
           >
             Batch Audit & Health
           </button>
+          <a
+            href="/tasks/"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              padding: '14px 18px',
+              backgroundColor: 'transparent',
+              borderBottom: '3px solid transparent',
+              color: '#34d399',
+              fontWeight: 700,
+              fontSize: '0.88rem',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+              textDecoration: 'none',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+          >
+            Task Manager ↗
+          </a>
         </div>
 
         {/* Admin Content Area (Responsive Padding) */}

@@ -13,7 +13,8 @@ import {
   Settings,
   Database,
   MapPin,
-  ShieldCheck
+  ShieldCheck,
+  CheckSquare
 } from 'lucide-react';
 // Note: We'll map appropriate Lucide icons for high visual fidelity
 
@@ -321,6 +322,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {renderLink('database_management', 'Database Manager', <Database size={14} />, true)}
             {renderLink('products_master', 'Products Master', <Layers size={14} />, true)}
             {renderLink('batch_audit_system_health', 'Batch Audit & Health', <ShieldCheck size={14} />, true)}
+            <a
+              href="/tasks/"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                padding: miniMode ? '14px' : '10px 16px',
+                margin: '2px 8px',
+                borderRadius: 'var(--radius-sm)',
+                cursor: 'pointer',
+                color: '#34d399',
+                borderLeft: '3px solid transparent',
+                paddingLeft: !miniMode ? '32px' : undefined,
+                textDecoration: 'none',
+                transition: 'all var(--transition-fast)',
+              }}
+              className="sidebar-item"
+              title={miniMode ? 'Task Manager' : undefined}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <CheckSquare size={14} />
+              </div>
+              {!miniMode && (
+                <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>
+                  Task Manager ↗
+                </span>
+              )}
+            </a>
           </>
         )}
       </div>

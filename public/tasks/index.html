@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colortek Task Manager</title>
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#059669" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./runtime_config.js" defer></script>
+  <script src="./tasks_api.js" defer></script>
+  <script src="./tasks_app.js" defer></script>
+</head>
+<body>
+  <!-- Login View -->
+  <section id="login-view" class="login-shell">
+    <div class="login-card">
+      <div class="brand-pill">COLORTEK TASK PORTAL</div>
+      <h1>Sign in to Task Manager</h1>
+      <p class="login-sub">Use your Colortek username &amp; password. Works anywhere without geofence restrictions.</p>
+      <form id="login-form">
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input id="login-username" type="text" autocomplete="username" required placeholder="e.g. admin or employee username" />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" autocomplete="current-password" required placeholder="Enter password" />
+        </div>
+        <p id="login-error" class="hidden" style="color:#dc2626;font-size:13px;margin-bottom:12px;font-weight:600;"></p>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary" style="width:100%;padding:11px;">Sign In</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Authenticated App Shell -->
+  <section id="app-shell" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="topbar-title">COLORTEK TASK MANAGER</span>
+        <span id="user-badge" class="role-chip">User</span>
+        <span class="ws-pill" title="Real-time connection status">
+          <span id="ws-dot" class="ws-dot"></span>
+          <span id="ws-status-text">Connecting...</span>
+        </span>
+      </div>
+      <div class="topbar-right">
+        <button id="btn-switch-mode" class="icon-btn hidden" type="button">My Tasks</button>
+        <button id="btn-enable-push" class="icon-btn" type="button">Enable Push Alerts</button>
+        <button id="btn-test-push" class="icon-btn hidden" type="button">Test Push</button>
+        <button id="btn-notif-bell" class="icon-btn" type="button">
+          Notifications <span id="notif-badge" class="badge-count hidden">0</span>
+        </button>
+        <button id="btn-logout" class="icon-btn" type="button">Sign Out</button>
+      </div>
+    </header>
+
+    <!-- Notifications Dropdown -->
+    <div id="notif-dropdown" class="notif-dropdown hidden">
+      <div class="notif-head">
+        <strong style="font-size:14px;">Task Notifications</strong>
+        <button id="btn-mark-all-read" class="btn btn-secondary btn-sm" type="button">Mark all read</button>
+      </div>
+      <div id="notif-list"></div>
+    </div>
+
+    <main class="container">
+      <div id="urgent-banner" class="alert-banner hidden">
+        <span id="urgent-banner-text"></span>
+        <button id="btn-banner-filter-overdue" class="btn btn-danger btn-sm" type="button">View Overdue</button>
+      </div>
+
+      <!-- Admin / Boss Dashboard -->
+      <div id="admin-view" class="hidden">
+        <div class="kpi-grid" id="admin-kpi-grid"></div>
+        <div class="panel">
+          <div class="toolbar">
+            <div class="tabs">
+              <button class="tab-btn active" data-admin-tab="tasks" type="button">All Tasks</button>
+              <button class="tab-btn" data-admin-tab="employees" type="button">Employee Performance</button>
+              <button class="tab-btn" data-admin-tab="activity" type="button">Recent Activity</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btn-open-create-task" class="btn btn-primary" type="button">+ Assign Task</button>
+              <button id="btn-open-bulk-task" class="btn btn-indigo" type="button">Bulk Assign</button>
+              <button id="btn-open-reminder-cfg" class="btn btn-secondary" type="button">Reminder Settings</button>
+              <button id="btn-admin-refresh" class="btn btn-secondary" type="button">Refresh</button>
+            </div>
+          </div>
+
+          <div id="admin-tab-tasks">
+            <div class="filters-row">
+              <input id="admin-filter-search" type="text" placeholder="Search task code or title..." />
+              <select id="admin-filter-employee"><option value="">All Employees</option></select>
+              <select id="admin-filter-priority">
+                <option value="">All Priorities</option>
+                <option value="Urgent">Urgent</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+              <select id="admin-filter-status">
+                <option value="">All Statuses</option>
+                <option value="Assigned">Assigned</option>
+                <option value="Acknowledged">Acknowledged</option>
+                <option value="In Progress">In Progress</option>
+                <option value="On Hold">On Hold</option>
+                <option value="Extension Requested">Extension Requested</option>
+                <option value="Overdue">Overdue</option>
+                <option value="Completed">Completed</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+              <input id="admin-filter-from" type="date" title="Deadline From" />
+              <input id="admin-filter-to" type="date" title="Deadline To" />
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Task</th>
+                    <th>Assigned To</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Progress</th>
+                    <th>Deadline</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-tasks-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="admin-tab-employees" class="hidden">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Total Assigned</th>
+                    <th>Completed</th>
+                    <th>In Progress</th>
+                    <th>Pending</th>
+                    <th>Overdue</th>
+                    <th>Completion Rate</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-emp-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="admin-tab-activity" class="hidden">
+            <div id="admin-activity-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Employee / Worker Dashboard -->
+      <div id="employee-view" class="hidden">
+        <div class="kpi-grid" id="emp-kpi-grid"></div>
+        <div class="panel">
+          <div class="toolbar">
+            <div class="tabs" id="emp-bucket-tabs">
+              <button class="tab-btn active" data-bucket="all" type="button">All My Tasks</button>
+              <button class="tab-btn" data-bucket="due_today" type="button">Due Today</button>
+              <button class="tab-btn" data-bucket="upcoming" type="button">Upcoming</button>
+              <button class="tab-btn" data-bucket="overdue" type="button">Overdue</button>
+              <button class="tab-btn" data-bucket="high_priority" type="button">High Priority</button>
+              <button class="tab-btn" data-bucket="completed" type="button">Completed</button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="emp-filter-search" type="text" placeholder="Search my tasks..." style="width:210px;" />
+              <button id="btn-emp-refresh" class="btn btn-secondary" type="button">Refresh</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Task &amp; Instructions</th>
+                  <th>Priority</th>
+                  <th>Status</th>
+                  <th>Progress</th>
+                  <th>Deadline</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="emp-tasks-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- Dynamic Modal Container -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-content" class="modal"></div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+</body>
+</html>

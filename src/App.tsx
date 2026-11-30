@@ -148,6 +148,7 @@ export const App: React.FC = () => {
       if (storedUser) {
         const [success, data] = await AuthAPI.verifySession();
         if (success && typeof data !== 'string' && data) {
+          lastSessionVerifyTimeRef.current = Date.now();
           setIsAuthenticated(true);
           if (data.role) {
             sessionStorage.setItem('user_roles', data.role);
@@ -291,6 +292,7 @@ export const App: React.FC = () => {
   };
 
   const handleLoginSuccess = () => {
+    lastSessionVerifyTimeRef.current = Date.now();
     setIsAuthenticated(true);
     const raw = sessionStorage.getItem('available_products');
     if (raw) {

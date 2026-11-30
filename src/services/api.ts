@@ -270,9 +270,40 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Track if a token refresh is already in progress (prevent parallel refresh loops)
-let _isRefreshing = false;
-let _refreshQueue: Array<{ resolve: (val: unknown) => void; reject: (err: unknown) => void }> = [];
+const LAST_REFRESH_AT_KEY = 'colortek_last_refresh_at';
+
+const recordAuthActivity = () => {
+  try {
+    localStorage.setItem(LAST_REFRESH_AT_KEY, String(Date.now()));
+  } catch {
+    // ignore localStorage access failures
+  }
+};
+
+// Shared single-flight promise so 401 interceptor & background refreshSession never race on single-use refresh tokens
+let _refreshPromise: Promise<string | null> | null = null;
+
+const performSingleFlightRefresh = (): Promise<string | null> => {
+  if (_refreshPromise) {
+    return _refreshPromise;
+  }
+  _refreshPromise = (async () => {
+    const refreshResp = await axios.post(
+      `${API_BASE_URL}/auth/refresh`,
+      {},
+      { withCredentials: true, timeout: 15000 }
+    );
+    const csrfToken = refreshResp?.data?.csrf_token ?? null;
+    if (csrfToken) {
+      sessionStorage.setItem('csrf_token', csrfToken);
+    }
+    recordAuthActivity();
+    return csrfToken;
+  })().finally(() => {
+    _refreshPromise = null;
+  });
+  return _refreshPromise;
+};
 
 // Axios Response Interceptor: Automatically retry 401s with a token refresh
 apiClient.interceptors.response.use(
@@ -288,53 +319,33 @@ apiClient.interceptors.response.use(
       !originalRequest.url?.includes('/auth/logout')
     ) {
       originalRequest._retry = true;
-      if (_isRefreshing) {
-        // Queue this request until the ongoing refresh completes or fails
-        return new Promise((resolve, reject) => {
-          _refreshQueue.push({
-            resolve: () => resolve(apiClient(originalRequest)),
-            reject: (err) => reject(err),
-          });
-        });
-      }
-      _isRefreshing = true;
+      const hadActiveRefresh = Boolean(_refreshPromise);
       try {
-        const refreshResp = await axios.post(
-          `${API_BASE_URL}/auth/refresh`,
-          {},
-          { withCredentials: true, timeout: 15000 }
-        );
-        const { csrf_token } = refreshResp.data;
-        if (csrf_token) sessionStorage.setItem('csrf_token', csrf_token);
-        
-        // Flush queued requests
-        const queued = _refreshQueue;
-        _refreshQueue = [];
-        queued.forEach(({ resolve }) => resolve(csrf_token));
-        
-        // Retry original request
+        await performSingleFlightRefresh();
         return apiClient(originalRequest);
       } catch (refreshError) {
-        const queued = _refreshQueue;
-        _refreshQueue = [];
-        queued.forEach(({ reject }) => reject(refreshError));
-        // Refresh failed — preserve username cache and product list, then force re-login
-        const cachedUsername = sessionStorage.getItem('username_cache');
-        const cachedProducts = sessionStorage.getItem('available_products');
-        sessionStorage.clear();
-        if (cachedUsername) sessionStorage.setItem('username_cache', cachedUsername);
-        if (cachedProducts) sessionStorage.setItem('available_products', cachedProducts);
-        window.location.href = '/';
-        return Promise.reject(error);
-      } finally {
-        _isRefreshing = false;
+        if (!hadActiveRefresh) {
+          // Refresh failed — preserve username cache and product list, then force re-login
+          const cachedUsername = sessionStorage.getItem('username_cache');
+          const cachedProducts = sessionStorage.getItem('available_products');
+          sessionStorage.clear();
+          if (cachedUsername) sessionStorage.setItem('username_cache', cachedUsername);
+          if (cachedProducts) sessionStorage.setItem('available_products', cachedProducts);
+          window.location.href = '/';
+          return Promise.reject(error);
+        }
+        return Promise.reject(refreshError);
       }
     }
-    // Transient network resilience: Auto-retry idempotent GET requests on network drops or 502/503/504
+    // Transient network resilience: Auto-retry idempotent GET requests on network drops or 502/503/504 (never retry timeouts)
+    const isTimeoutError =
+      error.code === 'ECONNABORTED' ||
+      (typeof error.message === 'string' && error.message.toLowerCase().includes('timeout'));
     if (
       originalRequest &&
       originalRequest.method?.toLowerCase() === 'get' &&
-      (error.code === 'ERR_NETWORK' || !error.response || (error.response?.status >= 502 && error.response?.status <= 504))
+      !isTimeoutError &&
+      (error.code === 'ERR_NETWORK' || (!error.response && error.code !== 'ERR_CANCELED') || (error.response?.status >= 502 && error.response?.status <= 504))
     ) {
       originalRequest._networkRetryCount = (originalRequest._networkRetryCount || 0) + 1;
       if (originalRequest._networkRetryCount <= 2) {
@@ -358,6 +369,10 @@ const handleResponse = async <T>(promise: Promise<any>): Promise<[boolean, T | s
   } catch (error: any) {
     console.error('API Request Failed:', error);
     
+    if (error.code === 'ECONNABORTED' || (typeof error.message === 'string' && error.message.toLowerCase().includes('timeout'))) {
+      return [false, "Request timed out. The server took too long to respond—please try again."];
+    }
+
     // Provide a better error message for Render cold-starts / CORS issues
     if (error.message === 'Network Error' && !error.response) {
       return [false, "Network Error: The backend server might be waking up from sleep or is currently unreachable. Please wait 30-60 seconds and try again."];
@@ -432,6 +447,7 @@ export const AuthAPI = {
       sessionStorage.setItem('user_roles', data.roles.join(','));
       sessionStorage.setItem('username_cache', username);
       sessionStorage.setItem('product_name_cache', productName);
+      recordAuthActivity();
       const isUserAdmin = Boolean(
         data.is_admin === true || 
         (Array.isArray(data.roles) && (data.roles.includes('admin') || data.roles.includes('all')))
@@ -467,6 +483,7 @@ export const AuthAPI = {
       sessionStorage.setItem('user_roles', ['admin', 'cms', 'mf', 'qc', 'complaints', 'production', 'lab', 'rd'].join(','));
       sessionStorage.setItem('username_cache', username);
       sessionStorage.setItem('is_admin', 'true');
+      recordAuthActivity();
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -487,6 +504,7 @@ export const AuthAPI = {
     if (success && typeof data !== 'string') {
       // Update sessionStorage in-place — no page reload needed
       sessionStorage.setItem('csrf_token', data.csrf_token);
+      recordAuthActivity();
       sessionStorage.setItem('product_name', productName);
       sessionStorage.setItem('user_roles', data.roles.join(','));
       sessionStorage.setItem('product_name_cache', productName);
@@ -539,10 +557,21 @@ export const AuthAPI = {
   // Silently refresh the access token using the HttpOnly refresh_token cookie
   refreshSession: async (): Promise<boolean> => {
     try {
-      const resp = await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, timeout: 15000 });
-      if (resp.data?.csrf_token) {
-        sessionStorage.setItem('csrf_token', resp.data.csrf_token);
+      const lastRefreshRaw = localStorage.getItem(LAST_REFRESH_AT_KEY);
+      if (lastRefreshRaw) {
+        const elapsed = Date.now() - Number(lastRefreshRaw);
+        if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 60000) {
+          // Another tab or recent login just rotated the token; avoid racing single-use JTI
+          const cookieCsrf = getCookieValue('csrf_token');
+          if (cookieCsrf) sessionStorage.setItem('csrf_token', cookieCsrf);
+          return true;
+        }
       }
+    } catch {
+      // ignore localStorage access failures
+    }
+    try {
+      await performSingleFlightRefresh();
       return true;
     } catch {
       return false;

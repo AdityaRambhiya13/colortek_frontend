@@ -130,7 +130,13 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
     setLoadingModifiedBatches(false);
   };
 
+  const isFirstModBatchesFilterRef = React.useRef(true);
+
   useEffect(() => {
+    if (isFirstModBatchesFilterRef.current) {
+      isFirstModBatchesFilterRef.current = false;
+      return;
+    }
     let cancelled = false;
     Promise.resolve().then(() => {
       if (!cancelled) void fetchModifiedBatches();
@@ -152,8 +158,12 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
   const loadData = async () => {
     setLoading(true);
     try {
-      // Fetch products list
-      const [prodSuccess, prodData] = await DatabaseAPI.getProducts();
+      // Fetch products & users in parallel, plus all management streams
+      const [[prodSuccess, prodData], [userSuccess, userData]] = await Promise.all([
+        DatabaseAPI.getProducts(),
+        AdminAPI.getUsers(),
+      ]);
+
       if (prodSuccess && typeof prodData !== 'string') {
         const products = prodData.products || [];
         setProductsList(products);
@@ -174,13 +184,14 @@ export const UserManagement: React.FC<UserManagementProps> = ({ onShowToast }) =
         });
       }
 
-      // Fetch users list
-      const [userSuccess, userData] = await AdminAPI.getUsers();
       if (userSuccess && Array.isArray(userData)) {
         setUsersList(userData);
         consolidateUsersList(userData);
       } else {
-        onShowToast('Failed to retrieve user database list.', 'error');
+        const errMsg = typeof userData === 'string' && userData.trim()
+          ? userData
+          : 'Failed to retrieve user database list.';
+        onShowToast(errMsg, 'error');
       }
       
       // Fetch all management streams

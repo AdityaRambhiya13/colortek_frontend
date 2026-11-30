@@ -5,6 +5,7 @@ import { apiClient, AuthAPI } from '../services/api';
 describe('API Client & Auth Resilience (Real Module)', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
     document.cookie = 'csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
   });
 
@@ -105,5 +106,40 @@ describe('API Client & Auth Resilience (Real Module)', () => {
         value: origLocation,
       });
     }
+  });
+
+  it('does not retry GET requests that fail due to a 30s timeout (ECONNABORTED)', async () => {
+    let callCount = 0;
+    apiClient.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      callCount += 1;
+      const err = new Error('timeout of 30000ms exceeded') as Error & {
+        code: string;
+        config: InternalAxiosRequestConfig;
+      };
+      err.code = 'ECONNABORTED';
+      err.config = config;
+      throw err;
+    };
+
+    await expect(apiClient.get('/admin/users')).rejects.toThrow('timeout of 30000ms exceeded');
+    expect(callCount).toBe(1);
+  });
+
+  it('shares a single-flight /auth/refresh call when AuthAPI.refreshSession runs concurrently and skips within 60s', async () => {
+    const axios = (await import('axios')).default;
+    const postSpy = vi.spyOn(axios, 'post').mockResolvedValueOnce({
+      data: { csrf_token: 'csrf-rotated-1' },
+    } as never);
+
+    const [r1, r2] = await Promise.all([AuthAPI.refreshSession(), AuthAPI.refreshSession()]);
+    expect(r1).toBe(true);
+    expect(r2).toBe(true);
+    expect(postSpy).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('csrf_token')).toBe('csrf-rotated-1');
+
+    // Immediate subsequent background refresh within 60s is skipped without another POST
+    const r3 = await AuthAPI.refreshSession();
+    expect(r3).toBe(true);
+    expect(postSpy).toHaveBeenCalledTimes(1);
   });
 });

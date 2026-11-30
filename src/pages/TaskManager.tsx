@@ -23,7 +23,7 @@ import {
   type AdminOverview,
   type AdminTaskFilters,
   type AssignableEmployee,
-  type LabAdmin,
+  type TaskAdmin,
   type MyTasksData,
   type ReminderConfig,
   type Task,
@@ -730,7 +730,7 @@ const BulkTaskModal: React.FC<{
 };
 
 // ---------------------------------------------------------------------------
-// Assign follow-up to a Lab Admin
+// Assign follow-up to a Task Manager Admin
 // ---------------------------------------------------------------------------
 const AssignAdminModal: React.FC<{
   parent?: Task;
@@ -738,7 +738,7 @@ const AssignAdminModal: React.FC<{
   onSaved: () => void;
   notify: Notify;
 }> = ({ parent, onClose, onSaved, notify }) => {
-  const [admins, setAdmins] = useState<LabAdmin[]>([]);
+  const [admins, setAdmins] = useState<TaskAdmin[]>([]);
   const [loading, setLoading] = useState(true);
   const [chosen, setChosen] = useState<string[]>([]);
   const [title, setTitle] = useState(parent ? `Follow-up: [${parent.task_code}] ${parent.title}` : '');
@@ -752,7 +752,7 @@ const AssignAdminModal: React.FC<{
     let cancelled = false;
     (async () => {
       try {
-        const list = await TaskAPI.getLabAdmins();
+        const list = await TaskAPI.getTaskAdmins();
         if (!cancelled) {
           setAdmins(list);
           if (list[0]) setChosen([list[0].username]);
@@ -775,7 +775,7 @@ const AssignAdminModal: React.FC<{
       return;
     }
     if (!chosen.length) {
-      notify('Select at least one Lab Admin.', 'error');
+      notify('Select at least one Task Manager Admin.', 'error');
       return;
     }
     setSaving(true);
@@ -801,8 +801,8 @@ const AssignAdminModal: React.FC<{
 
   return (
     <Modal
-      title={parent ? `Follow-up for Admin (${parent.task_code})` : 'Assign Task / Follow-up to Admin'}
-      subtitle="Employees can raise tasks or follow-ups for Lab Administrators."
+      title={parent ? `Follow-up for Admin (${parent.task_code})` : 'Assign Task / Follow-up to Task Manager Admin'}
+      subtitle="Employees can raise tasks or follow-ups for Task Manager Administrators."
       onClose={onClose}
       footer={
         <>
@@ -860,13 +860,15 @@ const AssignAdminModal: React.FC<{
           </Field>
         </div>
         <Field
-          label="Select Lab Admin(s) *"
-          hint="This list contains Lab Administrators only. Employees are assigned from the admin dashboard → New Task."
+          label="Select Task Manager Admin(s) *"
+          hint="This list contains Task Manager Administrators only. To add one, use Team / Logins → Add User with the Admin role."
         >
           {loading ? (
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Loading administrators…</div>
           ) : admins.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>No Lab Administrators found.</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              No Task Manager Administrators found. Create one in Team / Logins with the Admin role.
+            </div>
           ) : (
             <div
               style={{
@@ -2158,7 +2160,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             }}
           >
             Employees and admins share this portal. Admins can assign tasks to anyone; employees can raise tasks and
-            follow-ups for Lab Administrators.
+            follow-ups for Task Manager Administrators. Accounts are managed under Team / Logins.
           </div>
 
           <form onSubmit={handleLogin}>

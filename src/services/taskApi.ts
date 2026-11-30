@@ -349,7 +349,7 @@ export interface AssignableEmployee {
   created_at?: string | null;
 }
 
-export interface LabAdmin {
+export interface TaskAdmin {
   username: string;
   source?: string;
 }
@@ -487,7 +487,7 @@ export const TaskAPI = {
     const res = await taskClient.get('/tasks/employees');
     return res.data?.employees || [];
   },
-  getLabAdmins: async (): Promise<LabAdmin[]> => {
+  getTaskAdmins: async (): Promise<TaskAdmin[]> => {
     const res = await taskClient.get('/tasks/admins');
     return res.data?.admins || [];
   },

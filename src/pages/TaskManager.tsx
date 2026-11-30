@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Bell,
+  Download,
   Eye,
   EyeOff,
   Key,
@@ -36,6 +37,7 @@ import {
   type TaskStatus,
   type TaskUser,
 } from '../services/taskApi';
+import './TaskManager.css';
 
 interface TaskManagerProps {
   onShowToast: (msg: string, type: 'success' | 'error' | 'warning' | 'info') => void;
@@ -59,6 +61,7 @@ type ModalState =
   | null;
 
 const PRIORITIES: TaskPriority[] = ['Low', 'Medium', 'High', 'Urgent'];
+const TASK_PAGE_SIZE = 25;
 const STATUSES: TaskStatus[] = [
   'Assigned',
   'Acknowledged',
@@ -163,14 +166,14 @@ const btnBase: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   gap: 6,
-  padding: '8px 12px',
-  borderRadius: 8,
+  padding: '8px 13px',
+  borderRadius: 10,
   border: '1px solid transparent',
   fontSize: 12.5,
-  fontWeight: 600,
+  fontWeight: 700,
   cursor: 'pointer',
   whiteSpace: 'nowrap',
-  transition: 'all 0.15s ease',
+  transition: 'transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease',
 };
 
 const btn = (
@@ -178,10 +181,30 @@ const btn = (
   extra?: React.CSSProperties
 ): React.CSSProperties => {
   const variants: Record<string, React.CSSProperties> = {
-    primary: { background: 'var(--primary-color, #6366f1)', color: '#fff', borderColor: 'transparent' },
-    indigo: { background: '#4f46e5', color: '#fff', borderColor: 'transparent' },
-    secondary: { background: '#fff', color: 'var(--text-secondary, #475569)', borderColor: 'var(--border-color, #cbd5e1)' },
-    danger: { background: '#dc2626', color: '#fff', borderColor: 'transparent' },
+    primary: {
+      background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
+      color: '#fff',
+      borderColor: 'transparent',
+      boxShadow: '0 8px 18px -9px rgba(79,70,229,0.85)',
+    },
+    indigo: {
+      background: 'linear-gradient(135deg, #8b5cf6 0%, #4f46e5 100%)',
+      color: '#fff',
+      borderColor: 'transparent',
+      boxShadow: '0 8px 18px -9px rgba(99,102,241,0.85)',
+    },
+    secondary: {
+      background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+      color: 'var(--text-secondary, #475569)',
+      borderColor: 'var(--border-color, #dbe3ef)',
+      boxShadow: '0 4px 10px -8px rgba(15,23,42,0.4)',
+    },
+    danger: {
+      background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+      color: '#fff',
+      borderColor: 'transparent',
+      boxShadow: '0 8px 18px -9px rgba(220,38,38,0.8)',
+    },
     ghost: { background: 'transparent', color: 'var(--text-secondary, #475569)', borderColor: 'transparent' },
   };
   return { ...btnBase, ...variants[variant], ...extra };
@@ -189,31 +212,33 @@ const btn = (
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
-  padding: '8px 10px',
-  borderRadius: 8,
-  border: '1px solid var(--border-color, #cbd5e1)',
-  background: '#fff',
+  padding: '9px 11px',
+  borderRadius: 10,
+  border: '1px solid var(--border-color, #dbe3ef)',
+  background: '#fbfdff',
   color: 'var(--text-primary, #1e293b)',
   fontSize: 12.5,
   outline: 'none',
   boxSizing: 'border-box',
+  transition: 'border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease',
 };
 
 const labelStyle: React.CSSProperties = {
   display: 'block',
-  fontSize: 11.5,
-  fontWeight: 700,
+  fontSize: 11,
+  fontWeight: 800,
   color: 'var(--text-secondary, #475569)',
   marginBottom: 5,
   textTransform: 'uppercase',
-  letterSpacing: '0.04em',
+  letterSpacing: '0.06em',
 };
 
 const cardStyle: React.CSSProperties = {
-  background: '#fff',
-  border: '1px solid var(--border-color, #e2e8f0)',
-  borderRadius: 14,
-  boxShadow: 'var(--shadow-sm, 0 2px 4px rgba(15,23,42,0.06))',
+  background: 'linear-gradient(180deg, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.9) 100%)',
+  border: '1px solid rgba(226,232,240,0.9)',
+  borderRadius: 18,
+  boxShadow: '0 18px 40px -30px rgba(15,23,42,0.45), 0 2px 8px rgba(15,23,42,0.04)',
+  backdropFilter: 'blur(12px)',
 };
 
 const Progress = ({ value }: { value: number }) => (
@@ -1644,7 +1669,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<TaskAuthUser | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('employee');
-  const [adminTab, setAdminTab] = useState<AdminTab>('tasks');
+  const [adminTab, setAdminTab] = useState<AdminTab>(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    return tab === 'employees' || tab === 'activity' || tab === 'team' ? tab : 'tasks';
+  });
 
   // Login form
   const [loginUsername, setLoginUsername] = useState('');
@@ -1676,12 +1704,43 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   const [bucket, setBucket] = useState<TaskBucket>('all');
   const [empSearch, setEmpSearch] = useState('');
 
+  // Task table pagination keeps large workspaces responsive.
+  const [taskPage, setTaskPage] = useState(1);
+
   // Push
   const [pushStatus, setPushStatus] = useState<'unsupported' | 'denied' | 'prompt' | 'subscribed'>('prompt');
 
   // UI
   const [modal, setModal] = useState<ModalState>(null);
   const [wsStatus, setWsStatus] = useState<'online' | 'connecting' | 'offline'>('connecting');
+
+  // Deep links: ?tab=team&action=add-user and push click-through ?taskId=...
+  const applyDeepLink = useCallback((me: TaskAuthUser) => {
+    const params = new URLSearchParams(window.location.search);
+    let changed = false;
+
+    if (me.is_admin && params.get('action') === 'add-user') {
+      setViewMode('admin');
+      setAdminTab('team');
+      setModal({ type: 'user' });
+      params.delete('action');
+      changed = true;
+    } else {
+      const rawTaskId = params.get('taskId');
+      const taskId = rawTaskId ? Number(rawTaskId) : 0;
+      if (Number.isFinite(taskId) && taskId > 0) {
+        setModal({ type: 'detail', taskId });
+        params.delete('taskId');
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      const url = new URL(window.location.href);
+      url.search = params.toString();
+      window.history.replaceState({}, '', url);
+    }
+  }, []);
 
   // ---- session bootstrap -------------------------------------------------
   useEffect(() => {
@@ -1692,6 +1751,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
         if (!cancelled) {
           setUser(me);
           setViewMode(me.is_admin ? 'admin' : 'employee');
+          applyDeepLink(me);
         }
       } catch {
         /* not signed in to the task portal */
@@ -1702,6 +1762,22 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
     return () => {
       cancelled = true;
     };
+  }, [applyDeepLink]);
+
+  // Remove the old /tasks/ service worker from browsers that used the static portal.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => {
+        for (const reg of regs) {
+          const url = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
+          if (url.includes('/tasks/sw.js')) void reg.unregister();
+        }
+      })
+      .catch(() => {
+        /* service worker cleanup is best-effort */
+      });
   }, []);
 
   useEffect(() => {
@@ -1929,7 +2005,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
         return;
       }
       try {
-        const reg = await navigator.serviceWorker.getRegistration('/tasks/');
+        const reg = await navigator.serviceWorker.getRegistration('/');
         const sub = reg ? await reg.pushManager.getSubscription() : null;
         if (!cancelled) setPushStatus(sub ? 'subscribed' : 'prompt');
       } catch {
@@ -1953,7 +2029,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
         setPushStatus('denied');
         return;
       }
-      const reg = await navigator.serviceWorker.register('/tasks/sw.js', { scope: '/tasks/' });
+      const reg = await navigator.serviceWorker.register('/task-manager-sw.js', { scope: '/' });
       await navigator.serviceWorker.ready;
       const publicKey = await TaskAPI.getVapidPublicKey();
       if (!publicKey) {
@@ -1999,6 +2075,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
       const me = await TaskAPI.login(loginUsername.trim(), loginPassword);
       setUser(me);
       setViewMode(me.is_admin ? 'admin' : 'employee');
+      applyDeepLink(me);
       setLoginPassword('');
       notify(`Welcome, ${me.username}.`, 'success');
     } catch (err) {
@@ -2116,6 +2193,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   if (!user) {
     return (
       <div
+        className="tm-app tm-login"
         style={{
           minHeight: standalone ? '100vh' : 'calc(100vh - 90px)',
           display: 'flex',
@@ -2126,7 +2204,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           overflowY: 'auto',
         }}
       >
-        <div style={{ ...cardStyle, width: '100%', maxWidth: 420, padding: 28 }}>
+        <div className="tm-login-card" style={{ ...cardStyle, width: '100%', maxWidth: 420, padding: 28 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
             <div
               style={{
@@ -2265,124 +2343,194 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   const adminTasks = overview?.tasks || [];
   const myTasks = myData.tasks || [];
 
-  const renderTaskTable = (tasks: Task[], admin: boolean) => (
-    <div style={{ overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-        <thead>
-          <tr style={{ background: '#f8fafc', textAlign: 'left' }}>
-            {['Code', 'Task', 'Assigned To', 'Priority', 'Status', 'Progress', 'Deadline', 'Actions'].map((h) => (
-              <th
-                key={h}
-                style={{
-                  padding: '9px 10px',
-                  borderBottom: '1px solid #e2e8f0',
-                  fontSize: 10.5,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
-                  color: 'var(--text-secondary)',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {tasks.length === 0 ? (
-            <tr>
-              <td colSpan={8} style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary)' }}>
-                {admin ? 'No tasks match your filters.' : 'No tasks in this category.'}
-              </td>
-            </tr>
-          ) : (
-            tasks.map((t) => {
-              const assignedToMe = (t.assigned_to || []).some((u) => String(u).toLowerCase() === meLower);
-              const terminal = t.status === 'Completed' || t.status === 'Cancelled';
-              return (
-                <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '9px 10px', fontWeight: 700, whiteSpace: 'nowrap' }}>{t.task_code}</td>
-                  <td style={{ padding: '9px 10px', minWidth: 200 }}>
-                    <div style={{ fontWeight: 700 }}>{t.title}</div>
-                    {t.description && (
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{t.description.slice(0, 80)}</div>
-                    )}
-                    {!admin && !assignedToMe && (
-                      <div style={{ fontSize: 10.5, color: '#4f46e5', marginTop: 2 }}>
-                        Sent to admin: {(t.assigned_to || []).join(', ')}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: '9px 10px', maxWidth: 170 }}>
-                    {(t.assigned_to || []).map((u) => (
-                      <span key={u} style={{ ...priorityStyle('Low'), margin: '1px 2px' }}>
-                        {u}
-                      </span>
-                    ))}
-                  </td>
-                  <td style={{ padding: '9px 10px' }}>
-                    <span style={priorityStyle(t.priority)}>{t.priority}</span>
-                  </td>
-                  <td style={{ padding: '9px 10px' }}>
-                    <span style={statusStyle(t.status)}>{t.status}</span>
-                  </td>
-                  <td style={{ padding: '9px 10px', minWidth: 90 }}>
-                    <Progress value={t.progress_percent} />
-                  </td>
-                  <td style={{ padding: '9px 10px', fontSize: 11, whiteSpace: 'nowrap' }}>{fmtDate(t.deadline)}</td>
-                  <td style={{ padding: '9px 10px' }}>
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                      <button type="button" style={btn('secondary', { padding: '5px 8px', fontSize: 11 })} onClick={() => setModal({ type: 'detail', taskId: t.id })}>
-                        {admin ? 'Details' : 'Open'}
-                      </button>
-                      {admin && (
-                        <>
-                          <button type="button" style={btn('secondary', { padding: '5px 8px', fontSize: 11 })} onClick={() => setModal({ type: 'create', task: t })}>
-                            Edit
-                          </button>
-                          {!terminal && (
-                            <button type="button" style={btn('danger', { padding: '5px 8px', fontSize: 11 })} onClick={() => void cancelTask(t.id)}>
-                              Cancel
-                            </button>
-                          )}
-                        </>
-                      )}
-                      {!admin && assignedToMe && t.status === 'Assigned' && (
-                        <button type="button" style={btn('indigo', { padding: '5px 8px', fontSize: 11 })} onClick={() => void acknowledge(t.id)}>
-                          Acknowledge
-                        </button>
-                      )}
-                      {!admin && assignedToMe && !terminal && t.status !== 'In Progress' && (
-                        <button type="button" style={btn('primary', { padding: '5px 8px', fontSize: 11 })} onClick={() => void quickStatus(t.id, 'In Progress', 10)}>
-                          Start
-                        </button>
-                      )}
-                      {!admin && assignedToMe && !terminal && (
-                        <button type="button" style={btn('primary', { padding: '5px 8px', fontSize: 11 })} onClick={() => void quickStatus(t.id, 'Completed', 100)}>
-                          Complete
-                        </button>
-                      )}
-                    </div>
+  const selectAdminTab = (tab: AdminTab) => {
+    setAdminTab(tab);
+    setTaskPage(1);
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', 'task_manager');
+    if (tab === 'tasks') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', tab);
+    window.history.replaceState({}, '', url);
+  };
+
+  const exportTasksCsv = (tasks: Task[]) => {
+    if (!tasks.length) {
+      notify('There are no tasks to export.', 'warning');
+      return;
+    }
+    const header = ['Code', 'Title', 'Assigned To', 'Priority', 'Status', 'Progress', 'Deadline', 'Created By'];
+    const rows = tasks.map((t) => [
+      t.task_code,
+      t.title,
+      (t.assigned_to || []).join('; '),
+      t.priority,
+      t.status,
+      `${t.progress_percent ?? 0}%`,
+      t.deadline || '',
+      t.created_by || '',
+    ]);
+    const csv = [header, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
+      .join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `task-manager-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    notify(`Exported ${tasks.length} task(s) to CSV.`, 'success');
+  };
+
+  const renderTaskTable = (tasks: Task[], admin: boolean) => {
+    const totalPages = Math.max(1, Math.ceil(tasks.length / TASK_PAGE_SIZE));
+    const currentPage = Math.min(taskPage, totalPages);
+    const start = (currentPage - 1) * TASK_PAGE_SIZE;
+    const visibleTasks = tasks.slice(start, start + TASK_PAGE_SIZE);
+
+    return (
+      <>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <thead>
+              <tr style={{ background: '#f8fafc', textAlign: 'left' }}>
+                {['Code', 'Task', 'Assigned To', 'Priority', 'Status', 'Progress', 'Deadline', 'Actions'].map((h) => (
+                  <th
+                    key={h}
+                    style={{
+                      padding: '9px 10px',
+                      borderBottom: '1px solid #e2e8f0',
+                      fontSize: 10.5,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.05em',
+                      color: 'var(--text-secondary)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {tasks.length === 0 ? (
+                <tr>
+                  <td colSpan={8} style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary)' }}>
+                    {admin ? 'No tasks match your filters.' : 'No tasks in this category.'}
                   </td>
                 </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
+              ) : (
+                visibleTasks.map((t) => {
+                  const assignedToMe = (t.assigned_to || []).some((u) => String(u).toLowerCase() === meLower);
+                  const terminal = t.status === 'Completed' || t.status === 'Cancelled';
+                  return (
+                    <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '9px 10px', fontWeight: 700, whiteSpace: 'nowrap' }}>{t.task_code}</td>
+                      <td style={{ padding: '9px 10px', minWidth: 200 }}>
+                        <div style={{ fontWeight: 700 }}>{t.title}</div>
+                        {t.description && (
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{t.description.slice(0, 80)}</div>
+                        )}
+                        {!admin && !assignedToMe && (
+                          <div style={{ fontSize: 10.5, color: '#4f46e5', marginTop: 2 }}>
+                            Sent to admin: {(t.assigned_to || []).join(', ')}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: '9px 10px', maxWidth: 170 }}>
+                        {(t.assigned_to || []).map((u) => (
+                          <span key={u} style={{ ...priorityStyle('Low'), margin: '1px 2px' }}>
+                            {u}
+                          </span>
+                        ))}
+                      </td>
+                      <td style={{ padding: '9px 10px' }}>
+                        <span style={priorityStyle(t.priority)}>{t.priority}</span>
+                      </td>
+                      <td style={{ padding: '9px 10px' }}>
+                        <span style={statusStyle(t.status)}>{t.status}</span>
+                      </td>
+                      <td style={{ padding: '9px 10px', minWidth: 90 }}>
+                        <Progress value={t.progress_percent} />
+                      </td>
+                      <td style={{ padding: '9px 10px', fontSize: 11, whiteSpace: 'nowrap' }}>{fmtDate(t.deadline)}</td>
+                      <td style={{ padding: '9px 10px' }}>
+                        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                          <button type="button" style={btn('secondary', { padding: '5px 8px', fontSize: 11 })} onClick={() => setModal({ type: 'detail', taskId: t.id })}>
+                            {admin ? 'Details' : 'Open'}
+                          </button>
+                          {admin && (
+                            <>
+                              <button type="button" style={btn('secondary', { padding: '5px 8px', fontSize: 11 })} onClick={() => setModal({ type: 'create', task: t })}>
+                                Edit
+                              </button>
+                              {!terminal && (
+                                <button type="button" style={btn('danger', { padding: '5px 8px', fontSize: 11 })} onClick={() => void cancelTask(t.id)}>
+                                  Cancel
+                                </button>
+                              )}
+                            </>
+                          )}
+                          {!admin && assignedToMe && t.status === 'Assigned' && (
+                            <button type="button" style={btn('indigo', { padding: '5px 8px', fontSize: 11 })} onClick={() => void acknowledge(t.id)}>
+                              Acknowledge
+                            </button>
+                          )}
+                          {!admin && assignedToMe && !terminal && t.status !== 'In Progress' && (
+                            <button type="button" style={btn('primary', { padding: '5px 8px', fontSize: 11 })} onClick={() => void quickStatus(t.id, 'In Progress', 10)}>
+                              Start
+                            </button>
+                          )}
+                          {!admin && assignedToMe && !terminal && (
+                            <button type="button" style={btn('primary', { padding: '5px 8px', fontSize: 11 })} onClick={() => void quickStatus(t.id, 'Completed', 100)}>
+                              Complete
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+        {tasks.length > TASK_PAGE_SIZE && (
+          <div className="tm-pagination">
+            <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+              Showing <strong>{start + 1}</strong>–<strong>{Math.min(start + TASK_PAGE_SIZE, tasks.length)}</strong> of{' '}
+              <strong>{tasks.length}</strong> tasks
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button type="button" style={btn('secondary')} disabled={currentPage <= 1} onClick={() => setTaskPage(currentPage - 1)}>
+                Previous
+              </button>
+              <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                Page {currentPage} of {totalPages}
+              </span>
+              <button type="button" style={btn('secondary')} disabled={currentPage >= totalPages} onClick={() => setTaskPage(currentPage + 1)}>
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
 
   const tabBtn = (tab: AdminTab, label: string) => (
     <button
       key={tab}
       type="button"
-      onClick={() => setAdminTab(tab)}
+      onClick={() => selectAdminTab(tab)}
       style={{
-        ...btn('ghost', { borderRadius: 8, padding: '7px 12px' }),
-        background: adminTab === tab ? '#eef2ff' : 'transparent',
+        ...btn('ghost', { borderRadius: 10, padding: '7px 14px' }),
+        background: adminTab === tab ? 'linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)' : 'transparent',
         color: adminTab === tab ? '#4338ca' : 'var(--text-secondary)',
         fontWeight: adminTab === tab ? 800 : 600,
+        boxShadow: adminTab === tab ? '0 6px 14px -10px rgba(79,70,229,0.6)' : 'none',
       }}
     >
       {label}
@@ -2390,9 +2538,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   );
 
   return (
-    <div style={{ padding: 18, paddingBottom: 40, minHeight: standalone ? '100vh' : undefined }}>
+    <div className="tm-app" style={{ padding: 18, paddingBottom: 40, minHeight: standalone ? '100vh' : undefined }}>
       {/* Header */}
       <div
+        className="tm-header"
         style={{
           ...cardStyle,
           padding: '12px 16px',
@@ -2488,6 +2637,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             </button>
             {notifOpen && (
               <div
+                className="tm-notif-panel"
                 style={{
                   ...cardStyle,
                   position: 'absolute',
@@ -2558,7 +2708,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             <button
               type="button"
               style={btn('indigo', { padding: '7px 10px' })}
-              onClick={() => setViewMode(adminView ? 'employee' : 'admin')}
+              onClick={() => {
+                setViewMode(adminView ? 'employee' : 'admin');
+                setTaskPage(1);
+              }}
             >
               {adminView ? 'My Tasks View' : 'Admin Dashboard'}
             </button>
@@ -2604,6 +2757,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                 void loadAdmin();
               } else {
                 setBucket('overdue');
+                setTaskPage(1);
               }
             }}
           >
@@ -2616,7 +2770,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
       {adminView ? (
         <>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+            <div className="tm-tabs">
               {tabBtn('tasks', 'Tasks')}
               {tabBtn('employees', 'Employees')}
               {tabBtn('activity', 'Activity')}
@@ -2629,6 +2783,25 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
               <button type="button" style={btn('indigo')} onClick={() => setModal({ type: 'bulk' })}>
                 Bulk Assign
               </button>
+              <button
+                type="button"
+                style={btn('secondary')}
+                onClick={() => {
+                  selectAdminTab('team');
+                  setModal({ type: 'user' });
+                }}
+              >
+                <UserPlus size={14} /> Add Login
+              </button>
+              <button
+                type="button"
+                style={btn('secondary')}
+                onClick={() => exportTasksCsv(adminTasks)}
+                disabled={adminTasks.length === 0}
+                title="Download the current task list as CSV"
+              >
+                <Download size={14} /> Export
+              </button>
               <button type="button" style={btn('secondary')} onClick={() => setModal({ type: 'reminder' })}>
                 <Settings size={14} /> Reminders
               </button>
@@ -2638,6 +2811,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           {adminTab === 'tasks' && (
             <>
               <div
+                className="tm-kpi-grid"
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
@@ -2649,6 +2823,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                   <button
                     key={k.label}
                     type="button"
+                    className="tm-kpi"
                     onClick={() => setFilterStatus(k.status)}
                     style={{
                       ...cardStyle,
@@ -2669,9 +2844,9 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                 ))}
               </div>
 
-              <div style={{ ...cardStyle, padding: 12, marginBottom: 12 }}>
+              <div className="tm-toolbar" style={{ ...cardStyle, padding: 12, marginBottom: 12 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
-                  <select style={inputStyle} value={filterEmployee} onChange={(e) => setFilterEmployee(e.target.value)}>
+                  <select style={inputStyle} value={filterEmployee} onChange={(e) => { setFilterEmployee(e.target.value); setTaskPage(1); }}>
                     <option value="">All Employees</option>
                     {employees.map((e) => (
                       <option key={e.username} value={e.username}>
@@ -2679,7 +2854,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                       </option>
                     ))}
                   </select>
-                  <select style={inputStyle} value={filterPriority} onChange={(e) => setFilterPriority(e.target.value)}>
+                  <select style={inputStyle} value={filterPriority} onChange={(e) => { setFilterPriority(e.target.value); setTaskPage(1); }}>
                     <option value="">All Priorities</option>
                     {PRIORITIES.map((p) => (
                       <option key={p} value={p}>
@@ -2687,7 +2862,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                       </option>
                     ))}
                   </select>
-                  <select style={inputStyle} value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+                  <select style={inputStyle} value={filterStatus} onChange={(e) => { setFilterStatus(e.target.value); setTaskPage(1); }}>
                     <option value="">All Statuses</option>
                     {STATUSES.map((s) => (
                       <option key={s} value={s}>
@@ -2695,28 +2870,31 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                       </option>
                     ))}
                   </select>
-                  <input style={inputStyle} type="date" value={filterFrom} onChange={(e) => setFilterFrom(e.target.value)} title="Deadline from" />
-                  <input style={inputStyle} type="date" value={filterTo} onChange={(e) => setFilterTo(e.target.value)} title="Deadline to" />
+                  <input style={inputStyle} type="date" value={filterFrom} onChange={(e) => { setFilterFrom(e.target.value); setTaskPage(1); }} title="Deadline from" />
+                  <input style={inputStyle} type="date" value={filterTo} onChange={(e) => { setFilterTo(e.target.value); setTaskPage(1); }} title="Deadline to" />
                   <div style={{ position: 'relative' }}>
                     <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                     <input
                       style={{ ...inputStyle, paddingLeft: 28 }}
                       placeholder="Search tasks…"
                       value={filterSearch}
-                      onChange={(e) => setFilterSearch(e.target.value)}
+                      onChange={(e) => {
+                        setFilterSearch(e.target.value);
+                        setTaskPage(1);
+                      }}
                     />
                   </div>
                 </div>
               </div>
 
-              <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
+              <div className="tm-table-card" style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
                 {renderTaskTable(adminTasks, true)}
               </div>
             </>
           )}
 
           {adminTab === 'employees' && (
-            <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
+            <div className="tm-table-card" style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead>
@@ -2783,7 +2961,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           )}
 
           {adminTab === 'team' && (
-            <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
+            <div className="tm-table-card" style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: 12, borderBottom: '1px solid #e2e8f0', flexWrap: 'wrap' }}>
                 <div>
                   <strong style={{ fontSize: 13 }}>Task Manager Logins</strong>
@@ -2864,12 +3042,16 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             </button>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 12 }}>
+          <div className="tm-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 12 }}>
             {myKpis.map((k) => (
               <button
                 key={k.key}
                 type="button"
-                onClick={() => setBucket(k.key)}
+                className="tm-kpi"
+                onClick={() => {
+                  setBucket(k.key);
+                  setTaskPage(1);
+                }}
                 style={{
                   ...cardStyle,
                   padding: '12px 14px',
@@ -2886,14 +3068,17 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             ))}
           </div>
 
-          <div style={{ ...cardStyle, padding: 12, marginBottom: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="tm-toolbar" style={{ ...cardStyle, padding: 12, marginBottom: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
               <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
               <input
                 style={{ ...inputStyle, paddingLeft: 28 }}
                 placeholder="Search my tasks…"
                 value={empSearch}
-                onChange={(e) => setEmpSearch(e.target.value)}
+                onChange={(e) => {
+                  setEmpSearch(e.target.value);
+                  setTaskPage(1);
+                }}
               />
             </div>
             <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -2901,7 +3086,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             </span>
           </div>
 
-          <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>{renderTaskTable(myTasks, false)}</div>
+          <div className="tm-table-card" style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>{renderTaskTable(myTasks, false)}</div>
         </>
       )}
 

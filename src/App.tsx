@@ -809,20 +809,19 @@ export const App: React.FC = () => {
           >
             Batch Audit & Health
           </button>
-          <a
-            href="/tasks/"
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => handleViewChange('task_manager')}
             style={{
               padding: '14px 18px',
               backgroundColor: 'transparent',
-              borderBottom: '3px solid transparent',
+              border: 'none',
+              borderBottom: currentView === 'task_manager' ? '3px solid #34d399' : '3px solid transparent',
               color: '#34d399',
               fontWeight: 700,
               fontSize: '0.88rem',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
-              textDecoration: 'none',
               whiteSpace: 'nowrap',
               flexShrink: 0,
               display: 'inline-flex',
@@ -831,7 +830,7 @@ export const App: React.FC = () => {
             }}
           >
             Task Manager ↗
-          </a>
+          </button>
         </div>
 
         {/* Admin Content Area (Responsive Padding) */}

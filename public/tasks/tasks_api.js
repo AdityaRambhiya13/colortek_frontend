@@ -16,6 +16,7 @@
       if (origin === 'http://localhost:8000' || origin === 'http://127.0.0.1:8000') return true;
       if (origin === 'https://colortek-backend.onrender.com') return true;
       if (/^https:\/\/colortek-[a-z0-9-]+\.onrender\.com$/.test(origin)) return true;
+      if (/^https:\/\/[a-z0-9-]+\.up\.railway\.app$/.test(origin)) return true;
       return false;
     } catch (_) {
       return false;
@@ -27,6 +28,12 @@
     if (buildApi && isTrustedApiOrigin(buildApi)) {
       return buildApi.replace(/\/+$/, '');
     }
+    try {
+      const stored = (global.localStorage && global.localStorage.getItem('colortek_api_base_url')) || '';
+      if (stored && isTrustedApiOrigin(stored)) {
+        return stored.replace(/\/+$/, '');
+      }
+    } catch (_) {}
     if (global.location && (global.location.hostname === 'localhost' || global.location.hostname === '127.0.0.1')) {
       return 'http://localhost:8000';
     }
@@ -88,7 +95,7 @@
       headers['Authorization'] = `Bearer ${accessToken}`;
     }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-      const activeCsrf = readCookie('csrf_token') || csrfToken;
+      const activeCsrf = csrfToken || readCookie('csrf_token');
       if (activeCsrf) {
         headers['X-CSRF-Token'] = activeCsrf;
       }
@@ -109,6 +116,26 @@
       if (refreshed) {
         return apiFetch(path, options, false);
       }
+    }
+
+    if (res.status === 403 && retryOn401 && !['GET', 'HEAD', 'OPTIONS'].includes(method) && !path.startsWith('/task-auth/')) {
+      try {
+        const cloneText = await res.clone().text();
+        if (cloneText && cloneText.toLowerCase().includes('csrf')) {
+          const meRes = await fetch(`${API_V1}/task-auth/me`, {
+            method: 'GET',
+            headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+            credentials: 'include',
+          });
+          if (meRes.ok) {
+            const meData = await meRes.json();
+            if (meData && meData.csrf_token) {
+              setTokens(undefined, meData.csrf_token);
+              return apiFetch(path, options, false);
+            }
+          }
+        }
+      } catch (_) {}
     }
     return res;
   }

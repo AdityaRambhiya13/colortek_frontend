@@ -111,9 +111,12 @@
       }
     }
 
-    // 2. Try existing cookie/JWT session
+    // 2. Try existing cookie/JWT session (sync csrf_token for cross-origin mutations)
     try {
       const me = await API.apiJson('/task-auth/me');
+      if (me && me.csrf_token) {
+        API.setTokens(undefined, me.csrf_token);
+      }
       await onAuthenticated(me);
       return;
     } catch (_) {

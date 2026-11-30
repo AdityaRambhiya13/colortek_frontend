@@ -21,12 +21,12 @@
   <section id="login-view" class="login-shell">
     <div class="login-card">
       <div class="brand-pill">COLORTEK TASK PORTAL</div>
-      <h1>Sign in to Task Manager</h1>
-      <p class="login-sub">Use your Colortek username &amp; password. Works anywhere without geofence restrictions.</p>
+      <h1>Admin / Boss Sign In</h1>
+      <p class="login-sub">Sign in with your Colortek Lab admin account. <strong>Employees:</strong> open the personal link shared by your administrator — no password required.</p>
       <form id="login-form">
         <div class="field">
-          <label for="login-username">Username</label>
-          <input id="login-username" type="text" autocomplete="username" required placeholder="e.g. admin or employee username" />
+          <label for="login-username">Admin Username</label>
+          <input id="login-username" type="text" autocomplete="username" required placeholder="e.g. admin" />
         </div>
         <div class="field">
           <label for="login-password">Password</label>
@@ -164,7 +164,7 @@
 
           <div id="admin-tab-team" class="hidden">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;font-size:13px;color:#065f46;">
-              <span><strong>Dedicated Task Manager Accounts:</strong> Users added here can log in only to Task Manager (they cannot access the Colortek Lab / ERP software).</span>
+              <span><strong>Passwordless Worker Links:</strong> Add employees here and share their personal link. They just tap the URL to open their tasks (no password needed, and no access to Lab software).</span>
               <button id="btn-team-tab-add-user" class="btn btn-primary btn-sm" type="button">+ Add Task Employee</button>
             </div>
             <div class="table-wrap">
@@ -175,7 +175,7 @@
                     <th>Full Name</th>
                     <th>Role</th>
                     <th>Status</th>
-                    <th>Created</th>
+                    <th>Personal Link</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -198,9 +198,11 @@
               <button class="tab-btn" data-bucket="overdue" type="button">Overdue</button>
               <button class="tab-btn" data-bucket="high_priority" type="button">High Priority</button>
               <button class="tab-btn" data-bucket="completed" type="button">Completed</button>
+              <button class="tab-btn" data-bucket="sent_to_admin" type="button">Sent to Admin</button>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input id="emp-filter-search" type="text" placeholder="Search my tasks..." style="width:210px;" />
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button id="btn-emp-assign-admin" class="btn btn-indigo" type="button">+ Assign to Admin</button>
+              <input id="emp-filter-search" type="text" placeholder="Search tasks..." style="width:185px;" />
               <button id="btn-emp-refresh" class="btn btn-secondary" type="button">Refresh</button>
             </div>
           </div>

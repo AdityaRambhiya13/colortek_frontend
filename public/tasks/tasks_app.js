@@ -70,20 +70,72 @@
   }
 
   // ============================================================================
-  // Auth & Session
+  // Auth & Session (Passwordless Magic Link + Admin Sign-In)
   // ============================================================================
+  const WORKER_LINK_KEY = 'task_worker_access_token';
+
+  function buildWorkerAccessUrl(accessTok) {
+    const base = `${global.location.origin}/tasks/`;
+    return `${base}?access=${encodeURIComponent(accessTok || '')}`;
+  }
+
+  async function loginViaAccessToken(rawAccessToken) {
+    const res = await API.apiJson('/task-auth/link-login', {
+      method: 'POST',
+      body: JSON.stringify({ access_token: rawAccessToken }),
+    });
+    try {
+      global.localStorage.setItem(WORKER_LINK_KEY, rawAccessToken);
+    } catch (_) {}
+    API.setTokens(res.access_token || '', res.csrf_token || '');
+    await onAuthenticated(res);
+  }
+
   async function tryRestoreSession() {
+    // 1. Check URL ?access=<worker_token> first so tapping a personal link logs right in
+    const urlParams = new URLSearchParams(global.location.search);
+    const urlAccess = (urlParams.get('access') || '').trim();
+    if (urlAccess) {
+      urlParams.delete('access');
+      const qs = urlParams.toString();
+      const cleanUrl = `${global.location.pathname}${qs ? `?${qs}` : ''}${global.location.hash || ''}`;
+      try { global.history.replaceState({}, '', cleanUrl); } catch (_) {}
+      try {
+        await loginViaAccessToken(urlAccess);
+        return;
+      } catch (err) {
+        try { global.localStorage.removeItem(WORKER_LINK_KEY); } catch (_) {}
+        showToast(err.message || 'Invalid personal task link.', 'error');
+        showLoginView();
+        return;
+      }
+    }
+
+    // 2. Try existing cookie/JWT session
     try {
       const me = await API.apiJson('/task-auth/me');
-      onAuthenticated(me);
+      await onAuthenticated(me);
       return;
     } catch (_) {
       const refreshed = await API.refreshSession();
       if (refreshed && refreshed.username) {
-        onAuthenticated(refreshed);
+        await onAuthenticated(refreshed);
         return;
       }
     }
+
+    // 3. Fallback to saved personal worker link token for seamless PWA/reopen experience
+    let savedAccess = '';
+    try { savedAccess = (global.localStorage.getItem(WORKER_LINK_KEY) || '').trim(); } catch (_) {}
+    if (savedAccess) {
+      try {
+        await loginViaAccessToken(savedAccess);
+        return;
+      } catch (_) {
+        try { global.localStorage.removeItem(WORKER_LINK_KEY); } catch (_) {}
+      }
+    }
+
     showLoginView();
   }
 
@@ -224,17 +276,22 @@
             <td>${esc(u.full_name || '—')}</td>
             <td><span class="badge ${u.role === 'admin' ? 'prio-High' : 'prio-Low'}">${esc(u.role === 'admin' ? 'Admin' : 'Employee')}</span></td>
             <td><span class="badge ${u.is_active ? 'stat-Completed' : 'stat-Cancelled'}">${u.is_active ? 'Active' : 'Disabled'}</span></td>
-            <td style="font-size:12px;">${esc(fmtDate(u.created_at))}</td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button class="btn btn-primary btn-sm" data-action="copy-user-link" data-id="${u.id}" type="button">Copy Link</button>
+                <button class="btn btn-secondary btn-sm" data-action="regen-user-link" data-id="${u.id}" type="button" title="Invalidate old link and generate a new one">New Link</button>
+              </div>
+            </td>
             <td>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button class="btn btn-secondary btn-sm" data-action="edit-task-user" data-id="${u.id}" type="button">Edit / Reset Pw</button>
+                <button class="btn btn-secondary btn-sm" data-action="edit-task-user" data-id="${u.id}" type="button">Edit</button>
                 <button class="btn btn-secondary btn-sm" data-action="toggle-task-user" data-id="${u.id}" type="button">${u.is_active ? 'Disable' : 'Enable'}</button>
                 <button class="btn btn-danger btn-sm" data-action="delete-task-user" data-id="${u.id}" type="button">Delete</button>
               </div>
             </td>
           </tr>
         `).join('')
-      : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">No dedicated Task Manager users created yet. Click "+ Add Task Employee" to create accounts isolated from the Lab software.</td></tr>';
+      : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">No dedicated task employees yet. Click "+ Add Task Employee" to generate personal no-password links.</td></tr>';
   }
 
   async function loadNotifications() {
@@ -405,6 +462,7 @@
       { key: 'overdue', label: 'Overdue', val: s.overdue || 0, color: '#dc2626' },
       { key: 'high_priority', label: 'High / Urgent', val: s.high_priority || 0, color: '#b45309' },
       { key: 'completed', label: 'Completed', val: s.completed || 0, color: '#059669' },
+      { key: 'sent_to_admin', label: 'Sent to Admin', val: s.sent_to_admin || 0, color: '#4f46e5' },
     ];
     $('emp-kpi-grid').innerHTML = cards.map((c) => `
       <div class="kpi-card ${state.empBucket === c.key ? 'active' : ''}" data-emp-kpi="${c.key}">
@@ -413,16 +471,19 @@
       </div>
     `).join('');
 
+    const myNameLower = ((state.user && state.user.username) || '').toLowerCase();
     const tasks = data.tasks || [];
     $('emp-tasks-tbody').innerHTML = tasks.length
       ? tasks.map((t) => {
           const isTerminal = t.status === 'Completed' || t.status === 'Cancelled';
+          const isAssignedToMe = (t.assigned_to || []).some((u) => String(u).toLowerCase() === myNameLower);
           return `
             <tr>
               <td><strong>${esc(t.task_code)}</strong></td>
               <td>
                 <div style="font-weight:700;">${esc(t.title)}</div>
                 <div style="font-size:12px;color:#475569;">${esc((t.description || '').slice(0, 90))}</div>
+                ${!isAssignedToMe ? `<div style="font-size:11px;color:#4f46e5;margin-top:2px;">Assigned to Lab Admin: ${esc((t.assigned_to || []).join(', '))}</div>` : ''}
                 ${t.instructions ? `<div style="font-size:11px;color:#047857;margin-top:2px;">Instructions: ${esc(t.instructions.slice(0, 90))}</div>` : ''}
               </td>
               <td><span class="badge prio-${esc(t.priority)}">${esc(t.priority)}</span></td>
@@ -435,9 +496,9 @@
               <td>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <button class="btn btn-secondary btn-sm" data-action="view-task" data-id="${t.id}" type="button">Open</button>
-                  ${t.status === 'Assigned' ? `<button class="btn btn-indigo btn-sm" data-action="ack-task" data-id="${t.id}" type="button">Acknowledge</button>` : ''}
-                  ${!isTerminal && t.status !== 'In Progress' ? `<button class="btn btn-primary btn-sm" data-action="start-task" data-id="${t.id}" type="button">Start</button>` : ''}
-                  ${!isTerminal ? `<button class="btn btn-primary btn-sm" data-action="complete-task" data-id="${t.id}" type="button">Complete</button>` : ''}
+                  ${isAssignedToMe && t.status === 'Assigned' ? `<button class="btn btn-indigo btn-sm" data-action="ack-task" data-id="${t.id}" type="button">Acknowledge</button>` : ''}
+                  ${isAssignedToMe && !isTerminal && t.status !== 'In Progress' ? `<button class="btn btn-primary btn-sm" data-action="start-task" data-id="${t.id}" type="button">Start</button>` : ''}
+                  ${isAssignedToMe && !isTerminal ? `<button class="btn btn-primary btn-sm" data-action="complete-task" data-id="${t.id}" type="button">Complete</button>` : ''}
                 </div>
               </td>
             </tr>
@@ -564,20 +625,50 @@
     }
   }
 
+  function showPersonalLinkModal(username, fullName, accessToken) {
+    const shareUrl = buildWorkerAccessUrl(accessToken);
+    openModal(`
+      <div class="modal-head">
+        <h3>Personal Task Link Ready</h3>
+        <button class="btn btn-secondary btn-sm" data-close-modal type="button">Close</button>
+      </div>
+      <p style="font-size:13px;color:#334155;margin-bottom:10px;">
+        Share this direct link with <strong>${esc(fullName || username)}</strong>. When they tap it, their Task Manager opens immediately with <strong>no password required</strong> (and zero access to the Lab software).
+      </p>
+      <div class="field">
+        <label>Personal Access URL</label>
+        <input id="share-worker-url" type="text" readonly value="${esc(shareUrl)}" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button class="btn btn-secondary" data-close-modal type="button">Done</button>
+        <button id="btn-copy-share-url" class="btn btn-primary" type="button">Copy Personal Link</button>
+      </div>
+    `);
+    $('btn-copy-share-url').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('Personal link copied to clipboard!', 'success');
+      } catch (_) {
+        $('share-worker-url').select();
+        showToast('Select and copy the URL above.', 'info');
+      }
+    });
+  }
+
   function openTaskUserModal(existingUser = null) {
     const isEdit = Boolean(existingUser);
     openModal(`
       <div class="modal-head">
-        <h3>${isEdit ? `Edit Task User: ${esc(existingUser.username)}` : 'Add Dedicated Task Employee'}</h3>
+        <h3>${isEdit ? `Edit Task Employee: ${esc(existingUser.username)}` : 'Add Dedicated Task Employee'}</h3>
         <button class="btn btn-secondary btn-sm" data-close-modal type="button">Close</button>
       </div>
       <p style="font-size:12px;color:#475569;margin-bottom:12px;">
-        Dedicated Task Manager account only — this user cannot log in to the main Colortek Lab software.
+        <strong>No password required for employees:</strong> a personal secret link will be generated automatically so they can tap it to see their tasks without accessing the Colortek Lab software.
       </p>
       <form id="task-user-form">
         <div class="grid-2">
           <div class="field">
-            <label>Username *</label>
+            <label>Username / Short ID *</label>
             <input id="tu-username" required ${isEdit ? 'disabled' : ''} pattern="[A-Za-z0-9_.-]{3,64}" placeholder="e.g. rahul_ops" value="${esc(existingUser ? existingUser.username : '')}" />
           </div>
           <div class="field">
@@ -589,21 +680,25 @@
           <div class="field">
             <label>Role</label>
             <select id="tu-role">
-              <option value="employee" ${!existingUser || existingUser.role === 'employee' ? 'selected' : ''}>Employee / Worker</option>
-              <option value="admin" ${existingUser && existingUser.role === 'admin' ? 'selected' : ''}>Admin / Boss</option>
+              <option value="employee" ${!existingUser || existingUser.role === 'employee' ? 'selected' : ''}>Employee (Passwordless Link)</option>
+              <option value="admin" ${existingUser && existingUser.role === 'admin' ? 'selected' : ''}>Task Admin</option>
             </select>
           </div>
-          <div class="field">
-            <label>${isEdit ? 'New Password (leave blank to keep)' : 'Password * (min 6 chars)'}</label>
-            <input id="tu-password" type="password" ${isEdit ? '' : 'required'} minlength="6" maxlength="72" placeholder="${isEdit ? 'Optional new password' : 'Enter password'}" />
+          <div class="field" id="tu-pw-wrap" style="${!existingUser || existingUser.role === 'employee' ? 'display:none;' : ''}">
+            <label>Admin Password ${isEdit ? '(leave blank to keep)' : '(optional)'}</label>
+            <input id="tu-password" type="password" minlength="6" maxlength="72" placeholder="Optional password for Task Admin" />
           </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
           <button class="btn btn-secondary" data-close-modal type="button">Cancel</button>
-          <button class="btn btn-primary" type="submit">${isEdit ? 'Save User' : 'Create User'}</button>
+          <button class="btn btn-primary" type="submit">${isEdit ? 'Save Changes' : 'Create &amp; Generate Link'}</button>
         </div>
       </form>
     `);
+
+    $('tu-role').addEventListener('change', () => {
+      $('tu-pw-wrap').style.display = $('tu-role').value === 'admin' ? '' : 'none';
+    });
 
     $('task-user-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -614,26 +709,119 @@
             full_name: $('tu-fullname').value.trim(),
             role: $('tu-role').value,
           };
-          if (pw) body.password = pw;
+          if (pw && $('tu-role').value === 'admin') body.password = pw;
           await API.apiJson(`/task-auth/users/${existingUser.id}`, {
             method: 'PATCH',
             body: JSON.stringify(body),
           });
           showToast('Task Manager user updated.', 'success');
+          closeModal();
+          await Promise.all([loadEmployees(), loadTaskUsers()]);
         } else {
-          await API.apiJson('/task-auth/users', {
+          const res = await API.apiJson('/task-auth/users', {
             method: 'POST',
             body: JSON.stringify({
               username: $('tu-username').value.trim(),
               full_name: $('tu-fullname').value.trim(),
               role: $('tu-role').value,
-              password: pw,
+              password: $('tu-role').value === 'admin' && pw ? pw : null,
             }),
           });
-          showToast('Dedicated task user created!', 'success');
+          showToast('Employee added & personal link created!', 'success');
+          await Promise.all([loadEmployees(), loadTaskUsers()]);
+          if (res && res.user && res.user.access_token) {
+            showPersonalLinkModal(res.user.username, res.user.full_name, res.user.access_token);
+          } else {
+            closeModal();
+          }
         }
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+
+  async function openAssignToAdminModal(parentTask = null) {
+    let admins = [];
+    try {
+      const res = await API.apiJson('/tasks/admins');
+      admins = res.admins || [];
+    } catch (err) {
+      showToast(err.message || 'Could not load Lab Administrators.', 'error');
+      return;
+    }
+
+    const adminChecks = admins.length
+      ? admins.map((a, idx) => `
+          <label>
+            <input type="checkbox" name="admin_assignees" value="${esc(a.username)}" ${idx === 0 ? 'checked' : ''} />
+            <span>${esc(a.username)} <span style="font-size:11px;color:#64748b;">(Lab Admin)</span></span>
+          </label>
+        `).join('')
+      : '<div style="font-size:12px;color:#64748b;">No Lab Administrators found.</div>';
+
+    const defaultTitle = parentTask ? `Follow-up: [${parentTask.task_code}] ${parentTask.title}` : '';
+    openModal(`
+      <div class="modal-head">
+        <h3>${parentTask ? `Create Follow-up for Lab Admin (${esc(parentTask.task_code)})` : 'Assign Task / Follow-up to Lab Admin'}</h3>
+        <button class="btn btn-secondary btn-sm" data-close-modal type="button">Close</button>
+      </div>
+      <p style="font-size:12px;color:#475569;margin-bottom:12px;">
+        Select one or more <strong>Lab Admin</strong> users to notify and assign this task/follow-up.
+      </p>
+      <form id="assign-admin-form">
+        <div class="field"><label>Task Title *</label><input id="af-title" required value="${esc(defaultTitle)}" placeholder="What needs Admin attention?" /></div>
+        <div class="field"><label>Details / Context</label><textarea id="af-desc" placeholder="Describe follow-up actions or observations..."></textarea></div>
+        <div class="field"><label>Notes / Requested Action</label><textarea id="af-instr" placeholder="Any specific instructions or approvals needed"></textarea></div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Priority</label>
+            <select id="af-prio">
+              <option>Low</option>
+              <option selected>Medium</option>
+              <option>High</option>
+              <option>Urgent</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Requested Deadline *</label>
+            <input id="af-deadline" type="datetime-local" required value="${toLocalInputValue(null)}" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Select Lab Admin(s) *</label>
+          <div class="multi-select-box" id="af-admins">${adminChecks}</div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button class="btn btn-secondary" data-close-modal type="button">Cancel</button>
+          <button class="btn btn-indigo" type="submit">Assign &amp; Notify Admin</button>
+        </div>
+      </form>
+    `);
+
+    $('assign-admin-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const chosen = Array.from(document.querySelectorAll('#af-admins input:checked')).map((c) => c.value);
+      if (!chosen.length) {
+        showToast('Please select at least one Lab Admin.', 'error');
+        return;
+      }
+      try {
+        const res = await API.apiJson('/tasks/assign-to-admin', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: $('af-title').value.trim(),
+            description: $('af-desc').value.trim(),
+            instructions: $('af-instr').value.trim(),
+            priority: $('af-prio').value,
+            deadline: new Date($('af-deadline').value).toISOString(),
+            assigned_to: chosen,
+            parent_task_id: parentTask ? parentTask.id : null,
+          }),
+        });
+        showToast(`Follow-up [${res.task?.task_code || ''}] assigned to Admin!`, 'success');
         closeModal();
-        await Promise.all([loadEmployees(), loadTaskUsers()]);
+        await refreshActiveView();
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -770,6 +958,8 @@
       const attachments = data.attachments || [];
       const isAdmin = Boolean(state.user && state.user.is_admin);
       const isTerminal = t.status === 'Completed' || t.status === 'Cancelled';
+      const myNameLower = ((state.user && state.user.username) || '').toLowerCase();
+      const isAssignedToMe = (t.assigned_to || []).some((u) => String(u).toLowerCase() === myNameLower);
 
       openModal(`
         <div class="modal-head">
@@ -778,7 +968,10 @@
             <span class="badge ${statusClass(t.status)}">${esc(t.status)}</span>
             <h3 style="margin-top:6px;">[${esc(t.task_code)}] ${esc(t.title)}</h3>
           </div>
-          <button class="btn btn-secondary btn-sm" data-close-modal type="button">Close</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button id="btn-dt-followup-admin" class="btn btn-indigo btn-sm" type="button">Follow-up for Admin</button>
+            <button class="btn btn-secondary btn-sm" data-close-modal type="button">Close</button>
+          </div>
         </div>
 
         <div class="grid-2" style="font-size:13px;background:#f8fafc;padding:12px;border-radius:8px;margin-bottom:14px;">
@@ -808,7 +1001,7 @@
           </div>
         ` : ''}
 
-        ${!isTerminal ? `
+        ${!isTerminal && (isAdmin || isAssignedToMe) ? `
           <div class="panel" style="background:#f8fafc;margin-bottom:14px;">
             <strong style="font-size:13px;">Update Progress &amp; Status</strong>
             <div class="grid-2" style="margin-top:8px;">
@@ -895,6 +1088,10 @@
       const blockerBtn = $('btn-dt-blocker');
       if (blockerBtn) {
         blockerBtn.addEventListener('click', () => openBlockerModal(taskId));
+      }
+      const followUpBtn = $('btn-dt-followup-admin');
+      if (followUpBtn) {
+        followUpBtn.addEventListener('click', () => void openAssignToAdminModal(t));
       }
 
       const extApprove = $('btn-ext-approve');
@@ -1043,6 +1240,7 @@
 
     $('btn-logout').addEventListener('click', async () => {
       try { await API.apiJson('/task-auth/logout', { method: 'POST' }); } catch (_) {}
+      try { global.localStorage.removeItem(WORKER_LINK_KEY); } catch (_) {}
       API.setTokens('', '');
       showLoginView();
     });
@@ -1165,6 +1363,7 @@
     });
     $('emp-filter-search').addEventListener('input', () => void loadEmployeeTasks());
     $('btn-emp-refresh').addEventListener('click', () => void loadEmployeeTasks());
+    $('btn-emp-assign-admin').addEventListener('click', () => void openAssignToAdminModal(null));
 
     // Delegated table actions & modal downloads
     document.body.addEventListener('click', async (e) => {
@@ -1233,6 +1432,26 @@
           });
           showToast('Task started.', 'success');
           await refreshActiveView();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      } else if (action === 'copy-user-link') {
+        const u = (state.taskUsers || []).find((x) => x.id === id);
+        if (!u || !u.access_token) return;
+        const url = buildWorkerAccessUrl(u.access_token);
+        try {
+          await navigator.clipboard.writeText(url);
+          showToast(`Personal link copied for ${u.username}!`, 'success');
+        } catch (_) {
+          showPersonalLinkModal(u.username, u.full_name, u.access_token);
+        }
+      } else if (action === 'regen-user-link') {
+        const u = (state.taskUsers || []).find((x) => x.id === id);
+        if (!u || !global.confirm(`Regenerate personal link for '${u.username}'? Their previous URL will stop working immediately.`)) return;
+        try {
+          const res = await API.apiJson(`/task-auth/users/${id}/regenerate-link`, { method: 'POST' });
+          await loadTaskUsers();
+          showPersonalLinkModal(u.username, u.full_name, res.access_token);
         } catch (err) {
           showToast(err.message, 'error');
         }

@@ -361,6 +361,177 @@ const Field: React.FC<{ label: string; children: React.ReactNode; hint?: string;
 );
 
 // ---------------------------------------------------------------------------
+// Type-to-add assignee picker (no checkboxes)
+// ---------------------------------------------------------------------------
+const AssigneePicker: React.FC<{
+  users: Array<{ username: string; full_name?: string | null }>;
+  value: string[];
+  onChange: (next: string[]) => void;
+  placeholder?: string;
+}> = ({ users, value, onChange, placeholder }) => {
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const resolve = (raw: string) => {
+    const needle = raw.trim().toLowerCase();
+    if (!needle) return null;
+    return (
+      users.find((u) => u.username.toLowerCase() === needle) ||
+      users.find((u) => (u.full_name || '').trim().toLowerCase() === needle) ||
+      users.find((u) => (u.username.toLowerCase().startsWith(needle) && needle.length >= 3)) ||
+      null
+    );
+  };
+
+  const addDraft = () => {
+    const parts = draft
+      .split(/[,;]+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (!parts.length) return;
+    const next = [...value];
+    const unknown: string[] = [];
+    for (const part of parts) {
+      const match = resolve(part);
+      if (!match) {
+        unknown.push(part);
+        continue;
+      }
+      if (!next.some((u) => u.toLowerCase() === match.username.toLowerCase())) next.push(match.username);
+    }
+    setDraft('');
+    setError(unknown.length ? `No Task Manager user matches: ${unknown.join(', ')}` : '');
+    if (next.length !== value.length) onChange(next);
+  };
+
+  const suggestions = users
+    .filter((u) => !value.some((v) => v.toLowerCase() === u.username.toLowerCase()))
+    .slice(0, 8);
+
+  return (
+    <div>
+      <div
+        onClick={() => inputRef.current?.focus()}
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 6,
+          minHeight: 42,
+          padding: '6px 8px',
+          borderRadius: 10,
+          border: `1px solid ${error ? '#fca5a5' : 'var(--border-color, #dbe3ef)'}`,
+          background: '#fbfdff',
+          cursor: 'text',
+        }}
+      >
+        {value.map((name) => (
+          <span
+            key={name}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              padding: '3px 4px 3px 9px',
+              borderRadius: 999,
+              border: '1px solid #c7d2fe',
+              background: 'linear-gradient(180deg, #eef2ff, #e0e7ff)',
+              color: '#3730a3',
+              fontSize: 11.5,
+              fontWeight: 700,
+            }}
+          >
+            {name}
+            <button
+              type="button"
+              aria-label={`Remove ${name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange(value.filter((v) => v !== name));
+              }}
+              style={{
+                display: 'inline-flex',
+                padding: 2,
+                border: 'none',
+                background: 'transparent',
+                color: '#4338ca',
+                cursor: 'pointer',
+              }}
+            >
+              <X size={11} />
+            </button>
+          </span>
+        ))}
+        <input
+          ref={inputRef}
+          list="tm-assignee-options"
+          value={draft}
+          placeholder={value.length ? 'Add another name…' : placeholder || 'Type a name and press Enter'}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (error) setError('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ',' || e.key === ';') {
+              e.preventDefault();
+              addDraft();
+            } else if (e.key === 'Backspace' && !draft && value.length) {
+              onChange(value.slice(0, -1));
+            }
+          }}
+          onBlur={() => {
+            if (draft.trim()) addDraft();
+          }}
+          style={{
+            flex: '1 1 160px',
+            minWidth: 140,
+            padding: '4px 2px',
+            border: 'none',
+            outline: 'none',
+            background: 'transparent',
+            color: 'var(--text-primary, #1e293b)',
+            fontSize: 12.5,
+          }}
+        />
+      </div>
+      <datalist id="tm-assignee-options">
+        {users.map((u) => (
+          <option key={u.username} value={u.username}>
+            {u.full_name || u.username}
+          </option>
+        ))}
+      </datalist>
+      {error ? (
+        <p style={{ margin: '5px 0 0', fontSize: 11, color: '#dc2626' }}>{error}</p>
+      ) : (
+        <p style={{ margin: '5px 0 0', fontSize: 11, color: 'var(--text-secondary, #64748b)' }}>
+          Type a name and press Enter. {value.length > 0 ? `${value.length} selected.` : 'Suggestions match active users.'}
+        </p>
+      )}
+      {suggestions.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 6 }}>
+          <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-secondary)' }}>Quick add:</span>
+          {suggestions.map((u) => (
+            <button
+              key={u.username}
+              type="button"
+              onClick={() => {
+                onChange([...value, u.username]);
+                setError('');
+              }}
+              style={btn('secondary', { padding: '2px 9px', fontSize: 10.5, borderRadius: 999 })}
+            >
+              {u.username}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // Create / edit task
 // ---------------------------------------------------------------------------
 const CreateTaskModal: React.FC<{
@@ -384,14 +555,6 @@ const CreateTaskModal: React.FC<{
   const [mode, setMode] = useState<'shared' | 'individual'>('shared');
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const toggleAssignee = (username: string) => {
-    setAssignees((prev) =>
-      prev.some((u) => u.toLowerCase() === username.toLowerCase())
-        ? prev.filter((u) => u.toLowerCase() !== username.toLowerCase())
-        : [...prev, username]
-    );
-  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -527,48 +690,14 @@ const CreateTaskModal: React.FC<{
         </div>
         <Field
           label="Assign To *"
-          hint="Only active Task Manager users appear here. To add someone, use Team / Logins → Add User."
+          hint="Type a name and press Enter, or tap a quick-add chip. Only active Task Manager users are accepted."
         >
           {employees.length === 0 ? (
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
               No Task Manager users yet. Add a user in the Team tab first.
             </div>
           ) : (
-            <>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
-                  gap: 6,
-                  maxHeight: 180,
-                  overflowY: 'auto',
-                  padding: 8,
-                  border: '1px solid var(--border-color, #e2e8f0)',
-                  borderRadius: 8,
-                  background: '#f8fafc',
-                }}
-              >
-                {employees.map((emp) => {
-                  const checked = assignees.some((u) => u.toLowerCase() === emp.username.toLowerCase());
-                  return (
-                    <label
-                      key={emp.username}
-                      style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, cursor: 'pointer' }}
-                    >
-                      <input type="checkbox" checked={checked} onChange={() => toggleAssignee(emp.username)} />
-                      <span style={{ fontWeight: checked ? 700 : 500 }}>{empLabel(emp)}</span>
-                      {emp.role === 'admin' && (
-                        <span style={{ ...priorityStyle('High'), padding: '1px 6px', fontSize: 10 }}>admin</span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-              <p style={{ margin: '5px 0 0', fontSize: 11, color: 'var(--text-secondary, #64748b)' }}>
-                Don’t see the person you need? Close this, open <strong>Team / Logins</strong>, click{' '}
-                <strong>Add User</strong>, then refresh this dialog.
-              </p>
-            </>
+            <AssigneePicker users={employees} value={assignees} onChange={setAssignees} placeholder="Type a name…" />
           )}
         </Field>
         {!isEdit && (
@@ -886,7 +1015,7 @@ const AssignAdminModal: React.FC<{
         </div>
         <Field
           label="Select Task Manager Admin(s) *"
-          hint="This list contains Task Manager Administrators only. To add one, use Team / Logins → Add User with the Admin role."
+          hint="Type a name and press Enter, or tap a quick-add chip."
         >
           {loading ? (
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Loading administrators…</div>
@@ -895,37 +1024,7 @@ const AssignAdminModal: React.FC<{
               No Task Manager Administrators found. Create one in Team / Logins with the Admin role.
             </div>
           ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))',
-                gap: 6,
-                padding: 8,
-                borderRadius: 8,
-                border: '1px solid var(--border-color, #e2e8f0)',
-                background: '#f8fafc',
-              }}
-            >
-              {admins.map((a) => {
-                const checked = chosen.some((u) => u.toLowerCase() === a.username.toLowerCase());
-                return (
-                  <label key={a.username} style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setChosen((prev) =>
-                          prev.some((u) => u.toLowerCase() === a.username.toLowerCase())
-                            ? prev.filter((u) => u.toLowerCase() !== a.username.toLowerCase())
-                            : [...prev, a.username]
-                        )
-                      }
-                    />
-                    {a.username}
-                  </label>
-                );
-              })}
-            </div>
+            <AssigneePicker users={admins} value={chosen} onChange={setChosen} placeholder="Type an admin name…" />
           )}
         </Field>
       </form>
@@ -2343,6 +2442,44 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   const adminTasks = overview?.tasks || [];
   const myTasks = myData.tasks || [];
 
+  // Every Task Manager login shows up here, even before it has any tasks.
+  const employeeRows = (() => {
+    const stats = new Map((overview?.employee_stats || []).map((s) => [s.employee.toLowerCase(), s]));
+    const rows = taskUsers.map((u) => {
+      const s = stats.get(u.username.toLowerCase());
+      stats.delete(u.username.toLowerCase());
+      return {
+        key: `user-${u.id}`,
+        username: u.username,
+        fullName: u.full_name || '',
+        role: u.role,
+        isActive: u.is_active,
+        total_assigned: s?.total_assigned ?? 0,
+        completed: s?.completed ?? 0,
+        in_progress: s?.in_progress ?? 0,
+        pending: s?.pending ?? 0,
+        overdue: s?.overdue ?? 0,
+        completion_rate: s?.completion_rate ?? 0,
+      };
+    });
+    for (const s of stats.values()) {
+      rows.push({
+        key: `stat-${s.employee}`,
+        username: s.employee,
+        fullName: '',
+        role: 'employee' as const,
+        isActive: true,
+        total_assigned: s.total_assigned,
+        completed: s.completed,
+        in_progress: s.in_progress,
+        pending: s.pending,
+        overdue: s.overdue,
+        completion_rate: s.completion_rate,
+      });
+    }
+    return rows.sort((a, b) => a.username.localeCompare(b.username));
+  })();
+
   const selectAdminTab = (tab: AdminTab) => {
     setAdminTab(tab);
     setTaskPage(1);
@@ -2907,16 +3044,23 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                     </tr>
                   </thead>
                   <tbody>
-                    {(overview?.employee_stats || []).length === 0 ? (
+                    {employeeRows.length === 0 ? (
                       <tr>
                         <td colSpan={7} style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary)' }}>
-                          No employee assignments yet.
+                          No Task Manager users yet. Add one in Team / Logins.
                         </td>
                       </tr>
                     ) : (
-                      (overview?.employee_stats || []).map((e) => (
-                        <tr key={e.employee} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td style={{ padding: '9px 10px', fontWeight: 700 }}>{e.employee}</td>
+                      employeeRows.map((e) => (
+                        <tr key={e.key} style={{ borderBottom: '1px solid #f1f5f9', opacity: e.isActive ? 1 : 0.6 }}>
+                          <td style={{ padding: '9px 10px' }}>
+                            <div style={{ fontWeight: 700 }}>{e.username}</div>
+                            <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                              {e.fullName || '—'}
+                              {e.role === 'admin' ? ' · Admin' : ''}
+                              {!e.isActive ? ' · Disabled' : ''}
+                            </div>
+                          </td>
                           <td style={{ padding: '9px 10px' }}>{e.total_assigned}</td>
                           <td style={{ padding: '9px 10px', color: '#059669', fontWeight: 700 }}>{e.completed}</td>
                           <td style={{ padding: '9px 10px' }}>{e.in_progress}</td>

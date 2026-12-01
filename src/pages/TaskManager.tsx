@@ -164,45 +164,47 @@ const formatActivityDetails = (action: string, details?: Record<string, unknown>
 };
 
 const statusStyle = (status: string): React.CSSProperties => {
-  const map: Record<string, { bg: string; color: string }> = {
-    Assigned: { bg: '#e0e7ff', color: '#3730a3' },
-    Acknowledged: { bg: '#e0f2fe', color: '#0369a1' },
-    'In Progress': { bg: '#cffafe', color: '#0e7490' },
-    'On Hold': { bg: '#fef3c7', color: '#92400e' },
-    'Extension Requested': { bg: '#fae8ff', color: '#86198f' },
+  const map: Record<string, { bg: string; color: string; border?: string }> = {
+    Assigned: { bg: '#0f172a', color: '#ffffff' },
+    Acknowledged: { bg: '#ccfbf1', color: '#0f766e' },
+    'In Progress': { bg: '#0d9488', color: '#ffffff' },
+    'On Hold': { bg: '#f1f5f9', color: '#1e293b', border: '1px solid #cbd5e1' },
+    'Extension Requested': { bg: '#fff1f2', color: '#9f1239', border: '1px solid #fecdd3' },
     Completed: { bg: '#d1fae5', color: '#065f46' },
-    Overdue: { bg: '#fee2e2', color: '#991b1b' },
+    Overdue: { bg: '#dc2626', color: '#ffffff' },
     Cancelled: { bg: '#e2e8f0', color: '#475569' },
   };
   const c = map[status] || { bg: '#e2e8f0', color: '#334155' };
   return {
     display: 'inline-block',
-    padding: '3px 9px',
+    padding: '4px 10px',
     borderRadius: 999,
     fontSize: 11,
     fontWeight: 700,
     background: c.bg,
     color: c.color,
+    border: c.border,
     whiteSpace: 'nowrap',
   };
 };
 
 const priorityStyle = (priority: string): React.CSSProperties => {
-  const map: Record<string, { bg: string; color: string }> = {
-    Low: { bg: '#f1f5f9', color: '#475569' },
-    Medium: { bg: '#dbeafe', color: '#1d4ed8' },
-    High: { bg: '#ffedd5', color: '#c2410c' },
-    Urgent: { bg: '#fee2e2', color: '#b91c1c' },
+  const map: Record<string, { bg: string; color: string; border?: string }> = {
+    Low: { bg: '#f8fafc', color: '#334155', border: '1px solid #e2e8f0' },
+    Medium: { bg: '#ccfbf1', color: '#0f766e' },
+    High: { bg: '#18181b', color: '#ffffff' },
+    Urgent: { bg: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5' },
   };
   const c = map[priority] || map.Low;
   return {
     display: 'inline-block',
-    padding: '3px 9px',
+    padding: '4px 10px',
     borderRadius: 999,
     fontSize: 11,
     fontWeight: 700,
     background: c.bg,
     color: c.color,
+    border: c.border,
     whiteSpace: 'nowrap',
   };
 };
@@ -212,14 +214,14 @@ const btnBase: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   gap: 6,
-  padding: '8px 13px',
-  borderRadius: 10,
+  padding: '8px 16px',
+  borderRadius: 999,
   border: '1px solid transparent',
   fontSize: 12.5,
   fontWeight: 700,
   cursor: 'pointer',
   whiteSpace: 'nowrap',
-  transition: 'transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease',
+  transition: 'transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease, filter 0.16s ease',
 };
 
 const btn = (
@@ -228,41 +230,42 @@ const btn = (
 ): React.CSSProperties => {
   const variants: Record<string, React.CSSProperties> = {
     primary: {
-      background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
-      color: '#fff',
-      borderColor: 'transparent',
-      boxShadow: '0 8px 18px -9px rgba(79,70,229,0.85)',
+      background: 'linear-gradient(135deg, #14b8a6 0%, #0d9488 55%, #0f766e 100%)',
+      color: '#ffffff',
+      borderColor: 'rgba(255,255,255,0.2)',
+      boxShadow: '0 10px 22px -10px rgba(13,148,136,0.9)',
     },
     indigo: {
-      background: 'linear-gradient(135deg, #8b5cf6 0%, #4f46e5 100%)',
-      color: '#fff',
-      borderColor: 'transparent',
-      boxShadow: '0 8px 18px -9px rgba(99,102,241,0.85)',
+      background: 'linear-gradient(135deg, #1f2937 0%, #0a0f14 100%)',
+      color: '#ffffff',
+      borderColor: 'rgba(20,184,166,0.45)',
+      boxShadow: '0 10px 22px -10px rgba(10,15,20,0.85)',
     },
     secondary: {
-      background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
-      color: 'var(--text-secondary, #475569)',
-      borderColor: 'var(--border-color, #dbe3ef)',
-      boxShadow: '0 4px 10px -8px rgba(15,23,42,0.4)',
+      background: 'rgba(255, 255, 255, 0.88)',
+      color: '#0f172a',
+      borderColor: 'rgba(15, 23, 42, 0.14)',
+      boxShadow: '0 6px 14px -10px rgba(10,15,20,0.35)',
+      backdropFilter: 'blur(10px)',
     },
     danger: {
-      background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
-      color: '#fff',
-      borderColor: 'transparent',
-      boxShadow: '0 8px 18px -9px rgba(220,38,38,0.8)',
+      background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 55%, #b91c1c 100%)',
+      color: '#ffffff',
+      borderColor: 'rgba(255,255,255,0.18)',
+      boxShadow: '0 10px 22px -10px rgba(220,38,38,0.88)',
     },
-    ghost: { background: 'transparent', color: 'var(--text-secondary, #475569)', borderColor: 'transparent' },
+    ghost: { background: 'transparent', color: '#334155', borderColor: 'transparent' },
   };
   return { ...btnBase, ...variants[variant], ...extra };
 };
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
-  padding: '9px 11px',
-  borderRadius: 10,
-  border: '1px solid var(--border-color, #dbe3ef)',
-  background: '#fbfdff',
-  color: 'var(--text-primary, #1e293b)',
+  padding: '9px 12px',
+  borderRadius: 14,
+  border: '1px solid rgba(15, 23, 42, 0.14)',
+  background: 'rgba(255, 255, 255, 0.88)',
+  color: '#0f172a',
   fontSize: 12.5,
   outline: 'none',
   boxSizing: 'border-box',
@@ -273,33 +276,33 @@ const labelStyle: React.CSSProperties = {
   display: 'block',
   fontSize: 11,
   fontWeight: 800,
-  color: 'var(--text-secondary, #475569)',
+  color: '#334155',
   marginBottom: 5,
   textTransform: 'uppercase',
   letterSpacing: '0.06em',
 };
 
 const cardStyle: React.CSSProperties = {
-  background: 'linear-gradient(180deg, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.9) 100%)',
-  border: '1px solid rgba(226,232,240,0.9)',
-  borderRadius: 18,
-  boxShadow: '0 18px 40px -30px rgba(15,23,42,0.45), 0 2px 8px rgba(15,23,42,0.04)',
-  backdropFilter: 'blur(12px)',
+  background: 'linear-gradient(165deg, rgba(255,255,255,0.92) 0%, rgba(248,250,252,0.78) 100%)',
+  border: '1px solid rgba(255,255,255,0.95)',
+  borderRadius: 22,
+  boxShadow: '0 20px 44px -28px rgba(10,15,20,0.45), 0 1px 0 rgba(255,255,255,0.95) inset',
+  backdropFilter: 'blur(18px) saturate(155%)',
 };
 
 const Progress = ({ value }: { value: number }) => (
   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-    <div style={{ flex: 1, minWidth: 54, height: 6, borderRadius: 999, background: '#e2e8f0', overflow: 'hidden' }}>
+    <div style={{ flex: 1, minWidth: 54, height: 7, borderRadius: 999, background: 'rgba(15, 23, 42, 0.1)', overflow: 'hidden' }}>
       <div
         style={{
           width: `${Math.max(0, Math.min(100, Number(value) || 0))}%`,
           height: '100%',
           borderRadius: 999,
-          background: 'linear-gradient(90deg, #6366f1, #4f46e5)',
+          background: 'linear-gradient(90deg, #0f172a 0%, #0d9488 60%, #14b8a6 100%)',
         }}
       />
     </div>
-    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary, #475569)' }}>
+    <span style={{ fontSize: 11, fontWeight: 700, color: '#0f172a' }}>
       {Math.max(0, Math.min(100, Number(value) || 0))}%
     </span>
   </div>
@@ -331,8 +334,8 @@ const Modal: React.FC<{
         position: 'fixed',
         inset: 0,
         zIndex: 1200,
-        background: 'rgba(15,23,42,0.45)',
-        backdropFilter: 'blur(2px)',
+        background: 'rgba(10,15,20,0.62)',
+        backdropFilter: 'blur(8px)',
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'center',
@@ -344,13 +347,14 @@ const Modal: React.FC<{
       }}
     >
       <div
+        className="tm-modal-card"
         style={{
           ...cardStyle,
           width: '100%',
           maxWidth: wide ? 900 : 620,
           padding: 0,
           overflow: 'hidden',
-          boxShadow: 'var(--shadow-lg, 0 12px 32px rgba(15,23,42,0.25))',
+          boxShadow: '0 28px 70px -20px rgba(10,15,20,0.65)',
         }}
       >
         <div
@@ -360,15 +364,15 @@ const Modal: React.FC<{
             justifyContent: 'space-between',
             gap: 12,
             padding: '16px 20px',
-            borderBottom: '1px solid var(--border-color, #e2e8f0)',
-            background: '#f8fafc',
+            borderBottom: '1px solid rgba(15,23,42,0.08)',
+            background: 'linear-gradient(135deg, rgba(10,15,20,0.04), rgba(13,148,136,0.06))',
           }}
         >
           <div>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--text-primary, #1e293b)' }}>{title}</h3>
-            {subtitle && <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-secondary, #475569)' }}>{subtitle}</p>}
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0f172a' }}>{title}</h3>
+            {subtitle && <p style={{ margin: '4px 0 0', fontSize: 12, color: '#475569' }}>{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} style={btn('secondary', { padding: '6px 8px' })} aria-label="Close">
+          <button type="button" onClick={onClose} style={btn('secondary', { padding: '7px 9px' })} aria-label="Close">
             <X size={14} />
           </button>
         </div>
@@ -380,8 +384,8 @@ const Modal: React.FC<{
               justifyContent: 'flex-end',
               gap: 8,
               padding: '12px 20px',
-              borderTop: '1px solid var(--border-color, #e2e8f0)',
-              background: '#f8fafc',
+              borderTop: '1px solid rgba(15,23,42,0.08)',
+              background: 'rgba(248,250,252,0.72)',
               flexWrap: 'wrap',
             }}
           >
@@ -479,11 +483,11 @@ const AssigneePicker: React.FC<{
               display: 'inline-flex',
               alignItems: 'center',
               gap: 3,
-              padding: '3px 4px 3px 9px',
+              padding: '4px 6px 4px 11px',
               borderRadius: 999,
-              border: '1px solid #c7d2fe',
-              background: 'linear-gradient(180deg, #eef2ff, #e0e7ff)',
-              color: '#3730a3',
+              border: '1px solid rgba(13,148,136,0.35)',
+              background: 'linear-gradient(135deg, #0f172a, #0f766e)',
+              color: '#ffffff',
               fontSize: 11.5,
               fontWeight: 700,
             }}
@@ -501,7 +505,7 @@ const AssigneePicker: React.FC<{
                 padding: 2,
                 border: 'none',
                 background: 'transparent',
-                color: '#4338ca',
+                color: '#ccfbf1',
                 cursor: 'pointer',
               }}
             >
@@ -1318,10 +1322,10 @@ const TaskDetailModal: React.FC<{
           )}
 
           {isAdmin && t.status === 'Extension Requested' && (
-            <div style={{ marginBottom: 14, padding: 12, borderRadius: 10, background: '#fae8ff', border: '1px solid #e9d5ff' }}>
-              <strong style={{ fontSize: 12.5 }}>Extension Request Pending Decision</strong>
+            <div style={{ marginBottom: 14, padding: 14, borderRadius: 16, background: 'linear-gradient(135deg, #fff1f2, rgba(255,255,255,0.92))', border: '1px solid #fecdd3' }}>
+              <strong style={{ fontSize: 12.5, color: '#9f1239' }}>Extension Request Pending Decision</strong>
               {(reqDeadlineIso || reqReason) && (
-                <div style={{ marginTop: 6, fontSize: 12, color: '#581c87' }}>
+                <div style={{ marginTop: 6, fontSize: 12, color: '#881337' }}>
                   {reqDeadlineIso && (
                     <div>
                       <strong>Requested Deadline:</strong> {fmtDate(reqDeadlineIso)}
@@ -1481,7 +1485,7 @@ const TaskDetailModal: React.FC<{
                 {(data?.activity || []).map((a) => {
                   const detailText = formatActivityDetails(a.action, a.details);
                   return (
-                    <div key={a.id} style={{ fontSize: 12, borderLeft: '3px solid #c7d2fe', paddingLeft: 10 }}>
+                    <div key={a.id} style={{ fontSize: 12, borderLeft: '3px solid #0d9488', paddingLeft: 10 }}>
                       <div>
                         <strong>{a.actor}</strong> • {a.action}
                         {a.new_status ? ` (${a.old_status || '—'} → ${a.new_status})` : ''}
@@ -2508,8 +2512,8 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   if (booting) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: standalone ? '100vh' : '60vh', gap: 10 }}>
-        <RefreshCw size={18} className="spin" color="var(--primary-color, #6366f1)" />
-        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Loading Task Manager…</span>
+        <RefreshCw size={18} className="spin" color="#0d9488" />
+        <span style={{ fontSize: 13, color: '#475569' }}>Loading Task Manager…</span>
       </div>
     );
   }
@@ -2524,7 +2528,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           alignItems: 'center',
           justifyContent: 'center',
           padding: '24px 16px',
-          background: 'linear-gradient(135deg, #eef2ff 0%, #f8fafc 55%, #e0e7ff 100%)',
+          background: 'linear-gradient(135deg, #070b0f 0%, #0f172a 52%, #082f2c 100%)',
           overflowY: 'auto',
         }}
       >
@@ -2532,31 +2536,33 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
             <div
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
+                width: 42,
+                height: 42,
+                borderRadius: 14,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: 'linear-gradient(135deg, #6366f1, #4f46e5)',
+                background: 'linear-gradient(135deg, #14b8a6, #0d9488)',
                 color: '#fff',
+                boxShadow: '0 10px 20px -8px rgba(13,148,136,0.75)',
               }}
             >
               <ShieldCheck size={20} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>Colortek Task Manager</h2>
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>Sign in with your login ID and password</p>
+              <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: '#0f172a' }}>Colortek Task Manager</h2>
+              <p style={{ margin: 0, fontSize: 12, color: '#475569' }}>Sign in with your login ID and password</p>
             </div>
           </div>
 
           <div
             style={{
               margin: '14px 0 18px',
-              padding: 10,
-              borderRadius: 9,
-              background: '#eef2ff',
-              color: '#3730a3',
+              padding: 11,
+              borderRadius: 14,
+              background: 'rgba(13, 148, 136, 0.08)',
+              border: '1px solid rgba(13, 148, 136, 0.2)',
+              color: '#0f766e',
               fontSize: 11.5,
               lineHeight: 1.5,
             }}
@@ -2653,22 +2659,22 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
     kpiMode: '' | 'pending_only' | 'approaching_only';
   }> = [
     { id: 'total', label: 'Total Assigned', value: adminSummary?.total_tasks ?? 0, color: '#0f172a', status: '', kpiMode: '' },
-    { id: 'completed', label: 'Completed', value: adminSummary?.completed_tasks ?? 0, color: '#059669', status: 'Completed', kpiMode: '' },
-    { id: 'in_progress', label: 'In Progress', value: adminSummary?.in_progress_tasks ?? 0, color: '#0e7490', status: 'In Progress', kpiMode: '' },
-    { id: 'pending', label: 'Pending', value: adminSummary?.pending_tasks ?? 0, color: '#d97706', status: '', kpiMode: 'pending_only' },
+    { id: 'completed', label: 'Completed', value: adminSummary?.completed_tasks ?? 0, color: '#0d9488', status: 'Completed', kpiMode: '' },
+    { id: 'in_progress', label: 'In Progress', value: adminSummary?.in_progress_tasks ?? 0, color: '#0f766e', status: 'In Progress', kpiMode: '' },
+    { id: 'pending', label: 'Pending', value: adminSummary?.pending_tasks ?? 0, color: '#18181b', status: '', kpiMode: 'pending_only' },
     { id: 'overdue', label: 'Overdue', value: adminSummary?.overdue_tasks ?? 0, color: '#dc2626', status: 'Overdue', kpiMode: '' },
-    { id: 'approaching', label: 'Due < 24h', value: adminSummary?.approaching_deadline_tasks ?? 0, color: '#4f46e5', status: '', kpiMode: 'approaching_only' },
+    { id: 'approaching', label: 'Due < 24h', value: adminSummary?.approaching_deadline_tasks ?? 0, color: '#0d9488', status: '', kpiMode: 'approaching_only' },
   ];
 
   const mySummary = myData.summary;
   const myKpis: Array<{ key: TaskBucket; label: string; value: number; color: string }> = [
     { key: 'all', label: 'Active Tasks', value: mySummary.active, color: '#0f172a' },
-    { key: 'due_today', label: 'Due Today', value: mySummary.due_today, color: '#d97706' },
-    { key: 'upcoming', label: 'Upcoming', value: mySummary.upcoming, color: '#2563eb' },
+    { key: 'due_today', label: 'Due Today', value: mySummary.due_today, color: '#0d9488' },
+    { key: 'upcoming', label: 'Upcoming', value: mySummary.upcoming, color: '#0f766e' },
     { key: 'overdue', label: 'Overdue', value: mySummary.overdue, color: '#dc2626' },
-    { key: 'high_priority', label: 'High / Urgent', value: mySummary.high_priority, color: '#b45309' },
-    { key: 'completed', label: 'Completed', value: mySummary.completed, color: '#059669' },
-    { key: 'sent_to_admin', label: 'Sent to Admin', value: mySummary.sent_to_admin, color: '#4f46e5' },
+    { key: 'high_priority', label: 'High / Urgent', value: mySummary.high_priority, color: '#b91c1c' },
+    { key: 'completed', label: 'Completed', value: mySummary.completed, color: '#0d9488' },
+    { key: 'sent_to_admin', label: 'Sent to Admin', value: mySummary.sent_to_admin, color: '#0f172a' },
   ];
 
   const adminTasks = overview?.tasks || [];
@@ -2803,7 +2809,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                           <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{t.description.slice(0, 80)}</div>
                         )}
                         {!admin && !assignedToMe && (
-                          <div style={{ fontSize: 10.5, color: '#4f46e5', marginTop: 2 }}>
+                          <div style={{ fontSize: 10.5, color: '#0d9488', fontWeight: 600, marginTop: 2 }}>
                             Sent to admin: {(t.assigned_to || []).join(', ')}
                           </div>
                         )}
@@ -2895,11 +2901,11 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
       type="button"
       onClick={() => selectAdminTab(tab)}
       style={{
-        ...btn('ghost', { borderRadius: 10, padding: '7px 14px' }),
-        background: adminTab === tab ? 'linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)' : 'transparent',
-        color: adminTab === tab ? '#4338ca' : 'var(--text-secondary)',
+        ...btn('ghost', { borderRadius: 999, padding: '7px 15px' }),
+        background: adminTab === tab ? 'linear-gradient(135deg, #0a0f14 0%, #0d9488 100%)' : 'transparent',
+        color: adminTab === tab ? '#ffffff' : '#334155',
         fontWeight: adminTab === tab ? 800 : 600,
-        boxShadow: adminTab === tab ? '0 6px 14px -10px rgba(79,70,229,0.6)' : 'none',
+        boxShadow: adminTab === tab ? '0 8px 18px -8px rgba(13,148,136,0.75)' : 'none',
       }}
     >
       {label}
@@ -2913,8 +2919,8 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
         className="tm-header"
         style={{
           ...cardStyle,
-          padding: '12px 16px',
-          marginBottom: 14,
+          padding: '14px 18px',
+          marginBottom: 16,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -2922,31 +2928,33 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
+              width: 38,
+              height: 38,
+              borderRadius: 12,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'linear-gradient(135deg, #6366f1, #4f46e5)',
+              background: 'linear-gradient(135deg, #14b8a6, #0d9488)',
               color: '#fff',
+              boxShadow: '0 8px 20px -6px rgba(20,184,166,0.75)',
             }}
           >
             <CheckSquareIcon />
           </div>
           <div>
-            <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.1 }}>Task Manager</div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+            <div style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.15, color: '#ffffff' }}>Task Manager</div>
+            <div className="tm-subtitle" style={{ fontSize: 11, color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
               <span
                 style={{
-                  width: 7,
-                  height: 7,
+                  width: 8,
+                  height: 8,
                   borderRadius: 999,
                   display: 'inline-block',
-                  background: wsStatus === 'online' ? '#10b981' : wsStatus === 'connecting' ? '#f59e0b' : '#ef4444',
+                  background: wsStatus === 'online' ? '#14b8a6' : wsStatus === 'connecting' ? '#f59e0b' : '#ef4444',
+                  boxShadow: wsStatus === 'online' ? '0 0 8px rgba(20,184,166,0.85)' : undefined,
                 }}
               />
               {wsStatus === 'online' ? 'Live' : wsStatus === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
@@ -2959,7 +2967,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
-            style={btn('secondary', { padding: '7px 9px' })}
+            style={btn('secondary', { padding: '7px 12px', background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.24)' })}
             onClick={() => void enablePush()}
             disabled={pushStatus === 'unsupported' || pushStatus === 'denied'}
             title="Browser push notifications"
@@ -2968,7 +2976,11 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             {pushStatus === 'subscribed' ? 'Push Active' : pushStatus === 'unsupported' ? 'Push Unsupported' : pushStatus === 'denied' ? 'Push Blocked' : 'Enable Push'}
           </button>
           {pushStatus === 'subscribed' && (
-            <button type="button" style={btn('ghost', { padding: '7px 9px' })} onClick={() => void sendTestPush()}>
+            <button
+              type="button"
+              style={btn('secondary', { padding: '7px 12px', background: 'rgba(255,255,255,0.12)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.22)' })}
+              onClick={() => void sendTestPush()}
+            >
               Test Push
             </button>
           )}
@@ -2976,7 +2988,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           <div ref={notifRef} style={{ position: 'relative' }}>
             <button
               type="button"
-              style={btn('secondary', { padding: '7px 9px', position: 'relative' })}
+              style={btn('secondary', { padding: '7px 11px', position: 'relative', background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.24)' })}
               onClick={() => setNotifOpen((v) => !v)}
               aria-label="Notifications"
             >
@@ -3049,7 +3061,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                         textAlign: 'left',
                         border: 'none',
                         borderBottom: '1px solid #f1f5f9',
-                        background: n.is_read ? '#fff' : '#eef2ff',
+                        background: n.is_read ? 'rgba(255,255,255,0.85)' : 'rgba(20,184,166,0.1)',
                         padding: '9px 12px',
                         cursor: 'pointer',
                       }}
@@ -3066,7 +3078,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
 
           <button
             type="button"
-            style={btn('secondary', { padding: '7px 9px' })}
+            style={btn('secondary', { padding: '7px 11px', background: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.24)' })}
             onClick={() => void refreshActive()}
             title="Refresh"
           >
@@ -3076,7 +3088,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           {user.is_admin && (
             <button
               type="button"
-              style={btn('indigo', { padding: '7px 10px' })}
+              style={btn('primary', { padding: '7px 14px' })}
               onClick={() => {
                 setViewMode(adminView ? 'employee' : 'admin');
                 setTaskPage(1);
@@ -3086,7 +3098,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             </button>
           )}
 
-          <button type="button" style={btn('danger', { padding: '7px 10px' })} onClick={() => void handleLogout()}>
+          <button type="button" style={btn('danger', { padding: '7px 14px' })} onClick={() => void handleLogout()}>
             <LogOut size={14} />
             Logout
           </button>
@@ -3096,6 +3108,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
       {/* Overdue banner */}
       {((adminView && (adminSummary?.overdue_tasks || 0) > 0) || (!adminView && mySummary.overdue > 0)) && (
         <div
+          className="tm-overdue-banner"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -3104,9 +3117,9 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             background: '#fef2f2',
             border: '1px solid #fecaca',
             color: '#991b1b',
-            borderRadius: 10,
-            padding: '10px 12px',
-            marginBottom: 12,
+            borderRadius: 16,
+            padding: '10px 14px',
+            marginBottom: 14,
             fontSize: 12.5,
             fontWeight: 600,
           }}
@@ -3197,7 +3210,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                     <button
                       key={k.id}
                       type="button"
-                      className="tm-kpi"
+                      className={`tm-kpi${isActiveKpi ? ' tm-kpi-active' : ''}`}
                       onClick={() => {
                         setAdminKpiMode(k.kpiMode);
                         setFilterStatus(k.status);
@@ -3205,10 +3218,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                       }}
                       style={{
                         ...cardStyle,
-                        padding: '12px 14px',
+                        padding: '14px 16px',
                         textAlign: 'left',
                         cursor: 'pointer',
-                        borderColor: isActiveKpi ? '#6366f1' : undefined,
+                        borderColor: isActiveKpi ? '#0d9488' : undefined,
                       }}
                     >
                       <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', fontWeight: 700 }}>
@@ -3329,7 +3342,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                   {(overview?.recent_activity || []).map((a) => {
                     const detailText = formatActivityDetails(a.action, a.details);
                     return (
-                      <div key={a.id} style={{ borderLeft: '3px solid #c7d2fe', paddingLeft: 10, fontSize: 12 }}>
+                      <div key={a.id} style={{ borderLeft: '3px solid #0d9488', paddingLeft: 10, fontSize: 12 }}>
                         <div>
                           <strong>{a.actor}</strong> —{' '}
                           <span style={priorityStyle('Medium')}>{a.action}</span> on{' '}
@@ -3439,17 +3452,17 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
               <button
                 key={k.key}
                 type="button"
-                className="tm-kpi"
+                className={`tm-kpi${bucket === k.key ? ' tm-kpi-active' : ''}`}
                 onClick={() => {
                   setBucket(k.key);
                   setTaskPage(1);
                 }}
                 style={{
                   ...cardStyle,
-                  padding: '12px 14px',
+                  padding: '14px 16px',
                   textAlign: 'left',
                   cursor: 'pointer',
-                  borderColor: bucket === k.key ? '#6366f1' : undefined,
+                  borderColor: bucket === k.key ? '#0d9488' : undefined,
                 }}
               >
                 <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', fontWeight: 700 }}>

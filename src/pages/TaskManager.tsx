@@ -1047,6 +1047,7 @@ const TaskDetailModal: React.FC<{
 }> = ({ taskId, user, onClose, onChanged, notify, onFollowUp, onRequestExtension, onReportBlocker }) => {
   const [data, setData] = useState<TaskDetailData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [status, setStatus] = useState<'Acknowledged' | 'In Progress' | 'On Hold' | 'Completed'>('In Progress');
   const [progress, setProgress] = useState(0);
   const [actualMinutes, setActualMinutes] = useState('');
@@ -1057,6 +1058,7 @@ const TaskDetailModal: React.FC<{
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const detail = await TaskAPI.getTaskDetail(taskId);
       setData(detail);
@@ -1069,7 +1071,9 @@ const TaskDetailModal: React.FC<{
       setNotes(t.completion_notes || '');
       setExtDeadline(toLocalInput(t.deadline));
     } catch (err) {
-      notify(taskErrorMessage(err), 'error');
+      const message = taskErrorMessage(err);
+      setLoadError(message);
+      notify(message, 'error');
     } finally {
       setLoading(false);
     }
@@ -1162,9 +1166,22 @@ const TaskDetailModal: React.FC<{
         </>
       }
     >
-      {loading || !t ? (
+      {loading ? (
         <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary)' }}>
           <RefreshCw size={18} className="spin" /> Loading task…
+        </div>
+      ) : !t ? (
+        <div style={{ padding: 24, textAlign: 'center' }}>
+          <AlertTriangle size={22} color="#dc2626" />
+          <p style={{ margin: '8px 0 0', fontSize: 13, fontWeight: 700, color: '#b91c1c' }}>
+            This task could not be opened.
+          </p>
+          <p style={{ margin: '4px 0 12px', fontSize: 12, color: 'var(--text-secondary)' }}>
+            {loadError || 'It may have been deleted, or you no longer have access to it.'}
+          </p>
+          <button type="button" style={btn('secondary')} onClick={() => void load()}>
+            <RefreshCw size={13} /> Try again
+          </button>
         </div>
       ) : (
         <>
@@ -1863,6 +1880,29 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
     };
   }, [applyDeepLink]);
 
+  // Service worker push click-through: focus the app and open the task.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; taskId?: number | string | null; url?: string } | null;
+      if (!data || data.type !== 'OPEN_TASK') return;
+      let rawId: string | number | null | undefined = data.taskId;
+      if ((rawId === null || rawId === undefined || rawId === '') && data.url) {
+        try {
+          rawId = new URL(data.url, window.location.origin).searchParams.get('taskId');
+        } catch {
+          rawId = null;
+        }
+      }
+      const taskId = Number(rawId);
+      if (Number.isFinite(taskId) && taskId > 0) {
+        setModal({ type: 'detail', taskId });
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, []);
+
   // Remove the old /tasks/ service worker from browsers that used the static portal.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -2105,6 +2145,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
       }
       try {
         const reg = await navigator.serviceWorker.getRegistration('/');
+        if (reg) void reg.update().catch(() => undefined);
         const sub = reg ? await reg.pushManager.getSubscription() : null;
         if (!cancelled) setPushStatus(sub ? 'subscribed' : 'prompt');
       } catch {
@@ -2130,6 +2171,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
       }
       const reg = await navigator.serviceWorker.register('/task-manager-sw.js', { scope: '/' });
       await navigator.serviceWorker.ready;
+      void reg.update().catch(() => undefined);
       const publicKey = await TaskAPI.getVapidPublicKey();
       if (!publicKey) {
         notify('Push is not configured on the server yet.', 'warning');
@@ -2201,17 +2243,29 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   };
 
   // ---- notifications -----------------------------------------------------
-  const openNotification = async (n: TaskNotification) => {
+  const openNotification = (n: TaskNotification) => {
     setNotifOpen(false);
-    if (!n.is_read) {
-      try {
-        await TaskAPI.markNotificationsRead({ notification_ids: [n.id] });
-        await loadNotifications();
-      } catch {
-        /* ignore */
-      }
+
+    // Open the task immediately; marking read happens in the background so a
+    // slow request can never block the click.
+    const metaTaskId = Number((n.metadata as Record<string, unknown> | null)?.task_id);
+    const taskId = n.task_id ?? (Number.isFinite(metaTaskId) && metaTaskId > 0 ? metaTaskId : null);
+    if (taskId) {
+      setModal({ type: 'detail', taskId });
+    } else {
+      notify(n.message || n.title, 'info');
     }
-    if (n.task_id) setModal({ type: 'detail', taskId: n.task_id });
+
+    if (!n.is_read) {
+      void (async () => {
+        try {
+          await TaskAPI.markNotificationsRead({ notification_ids: [n.id] });
+          await loadNotifications();
+        } catch {
+          /* ignore */
+        }
+      })();
+    }
   };
 
   const markAllRead = async () => {

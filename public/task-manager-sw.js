@@ -53,12 +53,19 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if (client.url && client.url.includes('view=task_manager')) {
+        if (!client.url || !client.url.startsWith(self.location.origin)) continue;
+        if (client.url.includes('view=task_manager')) {
           if ('focus' in client) {
             client.focus();
           }
           client.postMessage({ type: 'OPEN_TASK', taskId, url: targetUrl });
           return;
+        }
+        // A Lab tab is open: navigate it into the Task Manager at the task.
+        if ('navigate' in client) {
+          return client.navigate(targetUrl).then((navigated) => {
+            if (navigated && 'focus' in navigated) navigated.focus();
+          });
         }
       }
       if (self.clients.openWindow) {

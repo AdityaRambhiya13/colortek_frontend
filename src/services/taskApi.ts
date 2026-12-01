@@ -84,6 +84,7 @@ let refreshPromise: Promise<boolean> | null = null;
 export const refreshTaskSession = (): Promise<boolean> => {
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
+    const hadTaskToken = Boolean(taskTokens.access);
     try {
       const csrf = readCookie('csrf_token') || taskTokens.csrf;
       const res = await axios.post(
@@ -99,6 +100,25 @@ export const refreshTaskSession = (): Promise<boolean> => {
       if (res.data?.csrf_token) taskTokens.csrf = res.data.csrf_token;
       return true;
     } catch {
+      if (!hadTaskToken) {
+        // Embedded Lab admins use the Lab refresh_token cookie when no dedicated task token exists.
+        try {
+          const csrf = readCookie('csrf_token');
+          const labRes = await axios.post(
+            `${API_BASE_URL}/auth/refresh`,
+            {},
+            {
+              withCredentials: true,
+              timeout: 15000,
+              headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
+            }
+          );
+          if (labRes.data?.csrf_token) taskTokens.csrf = labRes.data.csrf_token;
+          return true;
+        } catch {
+          /* fall through */
+        }
+      }
       taskTokens.clear();
       return false;
     } finally {
@@ -182,6 +202,7 @@ export type TaskStatus =
   | 'Cancelled';
 export type TaskBucket =
   | 'all'
+  | 'active'
   | 'due_today'
   | 'upcoming'
   | 'overdue'
@@ -232,6 +253,7 @@ export interface TaskUpdateRequest {
   deadline?: string | null;
   estimated_duration_minutes?: number | null;
   assigned_to?: string[];
+  status?: TaskStatus;
 }
 
 export interface TaskStatusUpdateRequest {
@@ -390,6 +412,8 @@ export interface AdminTaskFilters {
   employee?: string;
   priority?: string;
   status?: string;
+  pending_only?: boolean;
+  approaching_only?: boolean;
   search?: string;
   date_from?: string;
   date_to?: string;
@@ -433,7 +457,13 @@ export const TaskAPI = {
     const res = await taskClient.post(`/tasks/${taskId}/cancel`, { reason });
     return res.data;
   },
-  getMyTasks: async (params?: { bucket?: TaskBucket; status?: string; priority?: string; search?: string }): Promise<MyTasksData> => {
+  getMyTasks: async (params?: {
+    bucket?: TaskBucket;
+    status?: string;
+    priority?: string;
+    search?: string;
+    tz_offset_minutes?: number;
+  }): Promise<MyTasksData> => {
     const res = await taskClient.get('/tasks/my', { params });
     return res.data;
   },
@@ -569,6 +599,10 @@ export const TaskAPI = {
       endpoint: subscription.endpoint,
       keys: subscription.keys,
     });
+    return res.data;
+  },
+  unsubscribePush: async (endpoint: string) => {
+    const res = await taskClient.post('/task-push/unsubscribe', { endpoint });
     return res.data;
   },
   testPush: async () => {

@@ -161,8 +161,9 @@ export const App: React.FC = () => {
           } else {
             refreshAvailableProducts();
           }
+          const urlView = new URLSearchParams(window.location.search).get('view');
           const cachedView = sessionStorage.getItem('active_view');
-          if (cachedView) {
+          if (!urlView && cachedView) {
             setCurrentView(cachedView);
           }
         } else {
@@ -307,7 +308,7 @@ export const App: React.FC = () => {
     const isMasterAdmin = sessionStorage.getItem('product_name') === 'System Admin';
     let targetView = urlView || cachedView || 'welcome';
     
-    if (isMasterAdmin && !['user_management', 'geofence_management', 'database_management', 'products_master', 'batch_audit_system_health'].includes(targetView)) {
+    if (isMasterAdmin && !['user_management', 'geofence_management', 'database_management', 'products_master', 'batch_audit_system_health', 'task_manager'].includes(targetView)) {
       targetView = 'user_management';
     }
 

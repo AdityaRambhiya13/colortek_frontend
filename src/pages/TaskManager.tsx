@@ -117,6 +117,52 @@ const toIso = (localValue: string): string => {
 const empLabel = (e: AssignableEmployee): string =>
   e.full_name ? `${e.full_name} (${e.username})` : e.username;
 
+const formatActivityDetails = (action: string, details?: Record<string, unknown> | null): string => {
+  if (!details || typeof details !== 'object') return '';
+  const parts: string[] = [];
+  if (action === 'EXTENSION_REQUESTED') {
+    if (typeof details.requested_deadline === 'string') {
+      parts.push(`Requested: ${fmtDate(details.requested_deadline)}`);
+    }
+    if (typeof details.reason === 'string' && details.reason.trim()) {
+      parts.push(`Reason: ${details.reason.trim()}`);
+    }
+  } else if (action === 'EXTENSION_APPROVED' || action === 'EXTENSION_REJECTED') {
+    if (typeof details.new_deadline === 'string' && details.new_deadline) {
+      parts.push(`New deadline: ${fmtDate(details.new_deadline)}`);
+    }
+    if (typeof details.comment === 'string' && details.comment.trim()) {
+      parts.push(`Note: ${details.comment.trim()}`);
+    }
+  } else if (action === 'BLOCKER_REPORTED') {
+    if (typeof details.description === 'string' && details.description.trim()) {
+      parts.push(`Blocker: ${details.description.trim()}`);
+    }
+  } else if (action === 'CANCELLED') {
+    if (typeof details.reason === 'string' && details.reason.trim()) {
+      parts.push(`Reason: ${details.reason.trim()}`);
+    }
+  } else if (action === 'STATUS_CHANGED') {
+    if (typeof details.progress_percent === 'number') {
+      parts.push(`${details.progress_percent}%`);
+    }
+    if (typeof details.completion_notes === 'string' && details.completion_notes.trim()) {
+      parts.push(`Notes: ${details.completion_notes.trim()}`);
+    }
+    if (typeof details.comment === 'string' && details.comment.trim()) {
+      parts.push(`Comment: ${details.comment.trim()}`);
+    }
+  } else if (action === 'ATTACHMENT_ADDED') {
+    if (typeof details.filename === 'string') parts.push(details.filename);
+  } else if (action === 'FOLLOW_UP_CREATED') {
+    if (typeof details.follow_up_task_code === 'string') parts.push(`Follow-up ${details.follow_up_task_code}`);
+  } else {
+    const keys = Object.keys(details).filter((k) => details[k] !== undefined && details[k] !== null && details[k] !== '');
+    if (keys.length) parts.push(`Changed: ${keys.join(', ')}`);
+  }
+  return parts.join(' • ');
+};
+
 const statusStyle = (status: string): React.CSSProperties => {
   const map: Record<string, { bg: string; color: string }> = {
     Assigned: { bg: '#e0e7ff', color: '#3730a3' },
@@ -400,7 +446,7 @@ const AssigneePicker: React.FC<{
       }
       if (!next.some((u) => u.toLowerCase() === match.username.toLowerCase())) next.push(match.username);
     }
-    setDraft('');
+    setDraft(unknown.join(', '));
     setError(unknown.length ? `No Task Manager user matches: ${unknown.join(', ')}` : '');
     if (next.length !== value.length) onChange(next);
   };
@@ -546,8 +592,11 @@ const CreateTaskModal: React.FC<{
   const [description, setDescription] = useState(existing?.description || '');
   const [instructions, setInstructions] = useState(existing?.instructions || '');
   const [priority, setPriority] = useState<TaskPriority>(existing?.priority || 'Medium');
+  const [status, setStatus] = useState<TaskStatus>(existing?.status || 'Assigned');
   const [estimated, setEstimated] = useState<string>(
-    existing?.estimated_duration_minutes ? String(existing.estimated_duration_minutes) : '60'
+    isEdit
+      ? (existing?.estimated_duration_minutes != null ? String(existing.estimated_duration_minutes) : '')
+      : '60'
   );
   const [startAt, setStartAt] = useState(existing?.start_at ? toLocalInput(existing.start_at) : '');
   const [deadline, setDeadline] = useState(toLocalInput(existing?.deadline, 24));
@@ -566,6 +615,10 @@ const CreateTaskModal: React.FC<{
       notify('Deadline is required.', 'error');
       return;
     }
+    if (startAt && new Date(deadline).getTime() <= new Date(startAt).getTime()) {
+      notify('Deadline must be after Start Date & Time.', 'error');
+      return;
+    }
     if (!assignees.length) {
       notify('Select at least one assignee.', 'error');
       return;
@@ -578,6 +631,7 @@ const CreateTaskModal: React.FC<{
           description: description.trim(),
           instructions: instructions.trim(),
           priority,
+          status,
           start_at: startAt ? toIso(startAt) : null,
           deadline: toIso(deadline),
           estimated_duration_minutes: estimated ? Number(estimated) : null,
@@ -700,7 +754,17 @@ const CreateTaskModal: React.FC<{
             <AssigneePicker users={employees} value={assignees} onChange={setAssignees} placeholder="Type a name…" />
           )}
         </Field>
-        {!isEdit && (
+        {isEdit ? (
+          <Field label="Status">
+            <select style={inputStyle} value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <Field label="Multi-Employee Mode">
               <select style={inputStyle} value={mode} onChange={(e) => setMode(e.target.value as 'shared' | 'individual')}>
@@ -1069,7 +1133,11 @@ const TaskDetailModal: React.FC<{
       setProgress(Number(t.progress_percent || 0));
       setActualMinutes(t.actual_duration_minutes != null ? String(t.actual_duration_minutes) : '');
       setNotes(t.completion_notes || '');
-      setExtDeadline(toLocalInput(t.deadline));
+      const latestExtReq = (detail.activity || []).find((a) => a.action === 'EXTENSION_REQUESTED');
+      const requestedDl = typeof latestExtReq?.details?.requested_deadline === 'string'
+        ? latestExtReq.details.requested_deadline
+        : null;
+      setExtDeadline(toLocalInput(requestedDl || t.deadline));
     } catch (err) {
       const message = taskErrorMessage(err);
       setLoadError(message);
@@ -1146,6 +1214,13 @@ const TaskDetailModal: React.FC<{
   const isTerminal = t ? t.status === 'Completed' || t.status === 'Cancelled' : false;
   const me = (user.username || '').toLowerCase();
   const isAssignedToMe = Boolean(t && (t.assigned_to || []).some((u) => String(u).toLowerCase() === me));
+  const latestExtensionReq = (data?.activity || []).find((a) => a.action === 'EXTENSION_REQUESTED');
+  const reqDeadlineIso = typeof latestExtensionReq?.details?.requested_deadline === 'string'
+    ? latestExtensionReq.details.requested_deadline
+    : null;
+  const reqReason = typeof latestExtensionReq?.details?.reason === 'string'
+    ? latestExtensionReq.details.reason
+    : '';
 
   return (
     <Modal
@@ -1155,7 +1230,7 @@ const TaskDetailModal: React.FC<{
       wide
       footer={
         <>
-          {t && (
+          {t && !isAdmin && (
             <button type="button" style={btn('indigo')} onClick={() => onFollowUp(t)}>
               Follow-up for Admin
             </button>
@@ -1245,6 +1320,20 @@ const TaskDetailModal: React.FC<{
           {isAdmin && t.status === 'Extension Requested' && (
             <div style={{ marginBottom: 14, padding: 12, borderRadius: 10, background: '#fae8ff', border: '1px solid #e9d5ff' }}>
               <strong style={{ fontSize: 12.5 }}>Extension Request Pending Decision</strong>
+              {(reqDeadlineIso || reqReason) && (
+                <div style={{ marginTop: 6, fontSize: 12, color: '#581c87' }}>
+                  {reqDeadlineIso && (
+                    <div>
+                      <strong>Requested Deadline:</strong> {fmtDate(reqDeadlineIso)}
+                    </div>
+                  )}
+                  {reqReason && (
+                    <div style={{ marginTop: 2 }}>
+                      <strong>Reason:</strong> {reqReason}
+                    </div>
+                  )}
+                </div>
+              )}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
                 <input
                   style={inputStyle}
@@ -1314,17 +1403,21 @@ const TaskDetailModal: React.FC<{
                 <button type="button" style={btn('primary')} disabled={busy} onClick={() => void saveStatus()}>
                   Save Status Update
                 </button>
-                <button
-                  type="button"
-                  style={btn('indigo')}
-                  disabled={busy}
-                  onClick={() => onRequestExtension(taskId, t.deadline)}
-                >
-                  Request Extension
-                </button>
-                <button type="button" style={btn('danger')} disabled={busy} onClick={() => onReportBlocker(taskId)}>
-                  Report Blocker
-                </button>
+                {isAssignedToMe && (
+                  <>
+                    <button
+                      type="button"
+                      style={btn('indigo')}
+                      disabled={busy}
+                      onClick={() => onRequestExtension(taskId, t.deadline)}
+                    >
+                      Request Extension
+                    </button>
+                    <button type="button" style={btn('danger')} disabled={busy} onClick={() => onReportBlocker(taskId)}>
+                      Report Blocker
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -1385,15 +1478,21 @@ const TaskDetailModal: React.FC<{
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>No history yet.</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {(data?.activity || []).map((a) => (
-                  <div key={a.id} style={{ fontSize: 12, borderLeft: '3px solid #c7d2fe', paddingLeft: 10 }}>
-                    <div>
-                      <strong>{a.actor}</strong> • {a.action}
-                      {a.new_status ? ` (${a.old_status || '—'} → ${a.new_status})` : ''}
+                {(data?.activity || []).map((a) => {
+                  const detailText = formatActivityDetails(a.action, a.details);
+                  return (
+                    <div key={a.id} style={{ fontSize: 12, borderLeft: '3px solid #c7d2fe', paddingLeft: 10 }}>
+                      <div>
+                        <strong>{a.actor}</strong> • {a.action}
+                        {a.new_status ? ` (${a.old_status || '—'} → ${a.new_status})` : ''}
+                      </div>
+                      {detailText && (
+                        <div style={{ fontSize: 11.5, color: '#334155', marginTop: 2 }}>{detailText}</div>
+                      )}
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{fmtDate(a.created_at)}</div>
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{fmtDate(a.created_at)}</div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1812,13 +1911,28 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   const [filterEmployee, setFilterEmployee] = useState('');
   const [filterPriority, setFilterPriority] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
+  const [adminKpiMode, setAdminKpiMode] = useState<'' | 'pending_only' | 'approaching_only'>('');
   const [filterSearch, setFilterSearch] = useState('');
+  const [debouncedFilterSearch, setDebouncedFilterSearch] = useState('');
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
 
   // Employee filters
   const [bucket, setBucket] = useState<TaskBucket>('all');
   const [empSearch, setEmpSearch] = useState('');
+  const [debouncedEmpSearch, setDebouncedEmpSearch] = useState('');
+  const adminReqIdRef = useRef(0);
+  const mineReqIdRef = useRef(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedFilterSearch(filterSearch), 250);
+    return () => clearTimeout(t);
+  }, [filterSearch]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedEmpSearch(empSearch), 250);
+    return () => clearTimeout(t);
+  }, [empSearch]);
 
   // Task table pagination keeps large workspaces responsive.
   const [taskPage, setTaskPage] = useState(1);
@@ -1960,56 +2074,89 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
     }
   }, [user]);
 
-  const loadAdmin = useCallback(async () => {
+  const loadAdminDirectory = useCallback(async () => {
     if (!user?.is_admin) return;
+    try {
+      const [emps, users] = await Promise.all([
+        TaskAPI.getAssignableEmployees(),
+        TaskAPI.listUsers(),
+      ]);
+      setEmployees(emps);
+      setTaskUsers(users);
+    } catch (err) {
+      notify(taskErrorMessage(err), 'error');
+    }
+  }, [user, notify]);
+
+  const loadAdminOverview = useCallback(async () => {
+    if (!user?.is_admin) return;
+    const reqId = ++adminReqIdRef.current;
     setLoading(true);
     try {
       const params: AdminTaskFilters = {};
       if (filterEmployee) params.employee = filterEmployee;
       if (filterPriority) params.priority = filterPriority;
-      if (filterStatus) params.status = filterStatus;
-      if (filterSearch.trim()) params.search = filterSearch.trim();
-      if (filterFrom) params.date_from = new Date(`${filterFrom}T00:00:00Z`).toISOString();
-      if (filterTo) params.date_to = new Date(`${filterTo}T23:59:59Z`).toISOString();
-      const [ov, emps, users] = await Promise.all([
-        TaskAPI.getAdminOverview(params),
-        TaskAPI.getAssignableEmployees(),
-        TaskAPI.listUsers(),
-      ]);
-      setOverview(ov);
-      setEmployees(emps);
-      setTaskUsers(users);
+      if (adminKpiMode === 'pending_only') {
+        params.pending_only = true;
+      } else if (adminKpiMode === 'approaching_only') {
+        params.approaching_only = true;
+      } else if (filterStatus) {
+        params.status = filterStatus;
+      }
+      if (debouncedFilterSearch.trim()) params.search = debouncedFilterSearch.trim();
+      if (filterFrom) params.date_from = new Date(`${filterFrom}T00:00:00`).toISOString();
+      if (filterTo) params.date_to = new Date(`${filterTo}T23:59:59.999`).toISOString();
+      const ov = await TaskAPI.getAdminOverview(params);
+      if (reqId === adminReqIdRef.current) {
+        setOverview(ov);
+      }
     } catch (err) {
-      notify(taskErrorMessage(err), 'error');
+      if (reqId === adminReqIdRef.current) {
+        notify(taskErrorMessage(err), 'error');
+      }
     } finally {
-      setLoading(false);
+      if (reqId === adminReqIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [user, filterEmployee, filterPriority, filterStatus, filterSearch, filterFrom, filterTo, notify]);
+  }, [user, filterEmployee, filterPriority, filterStatus, adminKpiMode, debouncedFilterSearch, filterFrom, filterTo, notify]);
+
+  const loadAdmin = useCallback(async () => {
+    await Promise.all([loadAdminOverview(), loadAdminDirectory()]);
+  }, [loadAdminOverview, loadAdminDirectory]);
 
   const loadMine = useCallback(async () => {
     if (!user) return;
+    const reqId = ++mineReqIdRef.current;
     setLoading(true);
     try {
       const data = await TaskAPI.getMyTasks({
         bucket,
-        search: empSearch.trim() || undefined,
+        search: debouncedEmpSearch.trim() || undefined,
+        tz_offset_minutes: -new Date().getTimezoneOffset(),
       });
-      setMyData(data);
+      if (reqId === mineReqIdRef.current) {
+        setMyData(data);
+      }
     } catch (err) {
-      notify(taskErrorMessage(err), 'error');
+      if (reqId === mineReqIdRef.current) {
+        notify(taskErrorMessage(err), 'error');
+      }
     } finally {
-      setLoading(false);
+      if (reqId === mineReqIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [user, bucket, empSearch, notify]);
+  }, [user, bucket, debouncedEmpSearch, notify]);
 
   const refreshActive = useCallback(async () => {
     if (!user) return;
     if (viewMode === 'admin' && user.is_admin) {
-      await Promise.all([loadAdmin(), loadNotifications()]);
+      await Promise.all([loadAdminOverview(), loadNotifications()]);
     } else {
       await Promise.all([loadMine(), loadNotifications()]);
     }
-  }, [user, viewMode, loadAdmin, loadMine, loadNotifications]);
+  }, [user, viewMode, loadAdminOverview, loadMine, loadNotifications]);
 
   // Keep the latest refresh function without forcing the WebSocket to reconnect
   // every time a filter changes.
@@ -2019,14 +2166,22 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   }, [refreshActive]);
 
   useEffect(() => {
+    if (!user || viewMode !== 'admin' || !user.is_admin) return;
+    const timer = setTimeout(() => {
+      void loadAdminDirectory();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [user, viewMode, loadAdminDirectory]);
+
+  useEffect(() => {
     if (!user) return;
     const timer = setTimeout(() => {
       if (viewMode === 'admin' && user.is_admin) {
-        void loadAdmin();
+        void loadAdminOverview();
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [user, viewMode, loadAdmin]);
+  }, [user, viewMode, loadAdminOverview]);
 
   useEffect(() => {
     if (!user) return;
@@ -2094,11 +2249,15 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
           timer = setTimeout(connect, delay);
         };
         if (event.code === 4001) {
-          // Access token expired: refresh first, then reconnect immediately.
+          // Access token expired: try refreshing once, with bounded backoff on failure.
           void refreshTaskSession().then((ok) => {
             if (stopped) return;
-            attempt = 0;
-            timer = setTimeout(connect, ok ? 400 : 4000);
+            if (ok) {
+              attempt = 0;
+              timer = setTimeout(connect, 400);
+            } else if (attempt < 3) {
+              reconnect();
+            }
           });
         } else {
           reconnect();
@@ -2227,6 +2386,18 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   };
 
   const handleLogout = async () => {
+    try {
+      if ('serviceWorker' in navigator && 'PushManager' in window) {
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        const sub = reg ? await reg.pushManager.getSubscription() : null;
+        if (sub?.endpoint) {
+          await TaskAPI.unsubscribePush(sub.endpoint).catch(() => undefined);
+          await sub.unsubscribe().catch(() => undefined);
+        }
+      }
+    } catch {
+      /* push cleanup is best-effort */
+    }
     try {
       await TaskAPI.logout();
     } catch {
@@ -2473,13 +2644,20 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
   const adminView = viewMode === 'admin' && user.is_admin;
   const adminSummary = overview?.summary;
 
-  const kpis = [
-    { label: 'Total Assigned', value: adminSummary?.total_tasks ?? 0, color: '#0f172a', status: '' },
-    { label: 'Completed', value: adminSummary?.completed_tasks ?? 0, color: '#059669', status: 'Completed' },
-    { label: 'In Progress', value: adminSummary?.in_progress_tasks ?? 0, color: '#0e7490', status: 'In Progress' },
-    { label: 'Pending', value: adminSummary?.pending_tasks ?? 0, color: '#d97706', status: 'Assigned' },
-    { label: 'Overdue', value: adminSummary?.overdue_tasks ?? 0, color: '#dc2626', status: 'Overdue' },
-    { label: 'Due < 24h', value: adminSummary?.approaching_deadline_tasks ?? 0, color: '#4f46e5', status: '' },
+  const kpis: Array<{
+    id: string;
+    label: string;
+    value: number;
+    color: string;
+    status: string;
+    kpiMode: '' | 'pending_only' | 'approaching_only';
+  }> = [
+    { id: 'total', label: 'Total Assigned', value: adminSummary?.total_tasks ?? 0, color: '#0f172a', status: '', kpiMode: '' },
+    { id: 'completed', label: 'Completed', value: adminSummary?.completed_tasks ?? 0, color: '#059669', status: 'Completed', kpiMode: '' },
+    { id: 'in_progress', label: 'In Progress', value: adminSummary?.in_progress_tasks ?? 0, color: '#0e7490', status: 'In Progress', kpiMode: '' },
+    { id: 'pending', label: 'Pending', value: adminSummary?.pending_tasks ?? 0, color: '#d97706', status: '', kpiMode: 'pending_only' },
+    { id: 'overdue', label: 'Overdue', value: adminSummary?.overdue_tasks ?? 0, color: '#dc2626', status: 'Overdue', kpiMode: '' },
+    { id: 'approaching', label: 'Due < 24h', value: adminSummary?.approaching_deadline_tasks ?? 0, color: '#4f46e5', status: '', kpiMode: 'approaching_only' },
   ];
 
   const mySummary = myData.summary;
@@ -2944,8 +3122,9 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
             style={btn('danger', { padding: '5px 9px', fontSize: 11 })}
             onClick={() => {
               if (adminView) {
+                setAdminKpiMode('');
                 setFilterStatus('Overdue');
-                void loadAdmin();
+                setTaskPage(1);
               } else {
                 setBucket('overdue');
                 setTaskPage(1);
@@ -3010,29 +3189,38 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                   marginBottom: 12,
                 }}
               >
-                {kpis.map((k) => (
-                  <button
-                    key={k.label}
-                    type="button"
-                    className="tm-kpi"
-                    onClick={() => setFilterStatus(k.status)}
-                    style={{
-                      ...cardStyle,
-                      padding: '12px 14px',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      borderColor: filterStatus === k.status ? '#6366f1' : undefined,
-                    }}
-                  >
-                    <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', fontWeight: 700 }}>
-                      {k.label}
-                    </div>
-                    <div style={{ fontSize: 22, fontWeight: 800, color: k.color }}>{k.value}</div>
-                    {k.label === 'Total Assigned' && (
-                      <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>Completion: {adminSummary?.completion_rate ?? 0}%</div>
-                    )}
-                  </button>
-                ))}
+                {kpis.map((k) => {
+                  const isActiveKpi = k.kpiMode
+                    ? adminKpiMode === k.kpiMode
+                    : !adminKpiMode && filterStatus === k.status;
+                  return (
+                    <button
+                      key={k.id}
+                      type="button"
+                      className="tm-kpi"
+                      onClick={() => {
+                        setAdminKpiMode(k.kpiMode);
+                        setFilterStatus(k.status);
+                        setTaskPage(1);
+                      }}
+                      style={{
+                        ...cardStyle,
+                        padding: '12px 14px',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        borderColor: isActiveKpi ? '#6366f1' : undefined,
+                      }}
+                    >
+                      <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                        {k.label}
+                      </div>
+                      <div style={{ fontSize: 22, fontWeight: 800, color: k.color }}>{k.value}</div>
+                      {k.label === 'Total Assigned' && (
+                        <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>Completion: {adminSummary?.completion_rate ?? 0}%</div>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="tm-toolbar" style={{ ...cardStyle, padding: 12, marginBottom: 12 }}>
@@ -3053,7 +3241,7 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                       </option>
                     ))}
                   </select>
-                  <select style={inputStyle} value={filterStatus} onChange={(e) => { setFilterStatus(e.target.value); setTaskPage(1); }}>
+                  <select style={inputStyle} value={filterStatus} onChange={(e) => { setAdminKpiMode(''); setFilterStatus(e.target.value); setTaskPage(1); }}>
                     <option value="">All Statuses</option>
                     {STATUSES.map((s) => (
                       <option key={s} value={s}>
@@ -3138,21 +3326,27 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>No recent activity.</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {(overview?.recent_activity || []).map((a) => (
-                    <div key={a.id} style={{ borderLeft: '3px solid #c7d2fe', paddingLeft: 10, fontSize: 12 }}>
-                      <div>
-                        <strong>{a.actor}</strong> —{' '}
-                        <span style={priorityStyle('Medium')}>{a.action}</span> on{' '}
-                        <strong>
-                          [{a.task_code}] {a.task_title}
-                        </strong>
+                  {(overview?.recent_activity || []).map((a) => {
+                    const detailText = formatActivityDetails(a.action, a.details);
+                    return (
+                      <div key={a.id} style={{ borderLeft: '3px solid #c7d2fe', paddingLeft: 10, fontSize: 12 }}>
+                        <div>
+                          <strong>{a.actor}</strong> —{' '}
+                          <span style={priorityStyle('Medium')}>{a.action}</span> on{' '}
+                          <strong>
+                            [{a.task_code}] {a.task_title}
+                          </strong>
+                        </div>
+                        {detailText && (
+                          <div style={{ fontSize: 11.5, color: '#334155', marginTop: 2 }}>{detailText}</div>
+                        )}
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                          {fmtDate(a.created_at)}
+                          {a.new_status ? ` • ${a.old_status || '—'} → ${a.new_status}` : ''}
+                        </div>
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                        {fmtDate(a.created_at)}
-                        {a.new_status ? ` • ${a.old_status || '—'} → ${a.new_status}` : ''}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -3323,7 +3517,12 @@ export const TaskManager: React.FC<TaskManagerProps> = ({ onShowToast, standalon
       )}
       {modal?.type === 'reminder' && <ReminderModal onClose={() => setModal(null)} notify={notify} />}
       {modal?.type === 'user' && (
-        <UserModal existing={modal.user} onClose={() => setModal(null)} onSaved={() => void refreshActive()} notify={notify} />
+        <UserModal
+          existing={modal.user}
+          onClose={() => setModal(null)}
+          onSaved={() => void Promise.all([loadAdmin(), loadNotifications()])}
+          notify={notify}
+        />
       )}
       {modal?.type === 'extension' && (
         <ExtensionModal
